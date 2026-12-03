@@ -1,0 +1,335 @@
+# Sheepshead Scorer — Spec Sheet
+
+**Version:** 0.3 · Dec 3, 2026
+**Status:** Phase 0 done. Building Phase 1 (scoring engine). This file is the source of truth for the app.
+
+**Changes in v0.3:** a passed scheduled doubler goes to x3 (confirmed); P / ★ role buttons chosen, to be tried in Phase 3; leaving the game no longer includes settling up, which stays a separate manual payment.
+**Changes in v0.2:** confirmed scoring for a picker who goes alone; "Nobody picked" re-deal flow; scheduled doublers with a countdown; leaving and rejoining; 2-letter nicknames; hands can be edited but never deleted; past games are view-only; one-tap role buttons replace single/double tap.
+
+---
+
+## 1. What this app is
+
+A **scoring-only** phone app for our Sheepshead group. We deal and play with real cards. The app only records each hand and keeps the running score.
+
+- **One scorekeeper** enters hands on one phone (v1). Live read-only viewing for everyone else comes later (Phase 7).
+- **Goals:** accurate math; fast entry with a drink in one hand; forgiving (easy to fix mistakes); clean enough to show off as a portfolio project.
+- **Not in v1:** playing cards in the app, leasters, cracking/knocking/blitzing, App Store / Play Store, more than one person editing.
+
+---
+
+## 2. Platform and technology
+
+| Decision | Choice | Why |
+|---|---|---|
+| App type | Web app installable to the home screen (a "PWA") | Works on iPhone and Android, no app stores, free to host, works offline |
+| Code | React + TypeScript, built with Vite | Mainstream, employer-recognizable, well supported by Claude Code |
+| Tests | Vitest automated tests for all scoring math | Proves the math is right; good portfolio practice |
+| Hosting | GitHub Pages (free) | Code and app live in one place |
+| Data storage | On the scorekeeper's phone (browser storage / IndexedDB) | No accounts or servers needed for v1 |
+| Backup | Export / import a game file | Guards against lost browser data (see note) |
+
+**Storage note:** a web app's saved data lives in that phone's browser. Clearing browser data deletes it, and iPhones can clear data for sites that aren't added to the home screen. The app should be installed to the home screen and offer a backup export.
+
+**Built for later live viewing:** all data is stored as a simple list of entries (section 4), so it can later be published to a small online database that friends view by link (Phase 7).
+
+---
+
+## 3. Rules of our game
+
+### 3.1 Players and seats
+- **5 to 9 players** per game.
+- Each player has a **name** and a **2-letter nickname** (shown in the score grid).
+- Seats are numbered 1…N, left to right on screen, in the order people sit at the table.
+- The deal passes **clockwise, to the next seat number** (seat N wraps back to seat 1), skipping players who have left (3.10).
+
+### 3.2 Who plays and who sits out
+Exactly **5 players** play each hand: the **5 active seats after the dealer**, wrapping around. Everyone else sits out and scores 0 for that hand.
+
+- 5 active players: everyone plays, including the dealer.
+- 6 active players: the dealer sits.
+- 7+ active players: the dealer and the player(s) *behind* the dealer (lower seat numbers) sit.
+
+Examples:
+- 8 players, seat 6 deals → seats 7, 8, 1, 2, 3 play; seats 4, 5, 6 sit.
+- Next hand: seat 7 deals → seats 8, 1, 2, 3, 4 play; seats 5, 6, 7 sit.
+
+These are **defaults**. The scorekeeper can change the dealer and who sits for any hand. The dealer is tracked mainly to show who deals now and to fill in who sits out by default.
+
+### 3.3 Picking and partner
+- Partner is the **Jack of Diamonds**. There may be no partner (the picker is alone).
+- **No leasters.** If everyone passes, the **same dealer re-deals** and it counts as the **same hand**, with a higher multiplier (3.6).
+
+### 3.4 Hand outcomes
+Each hand is one of six results. The scorekeeper picks them with two controls:
+
+| Bump box | Result selector | Meaning |
+|---|---|---|
+| unchecked | Normal | Picker team won (61+); defenders got schneider |
+| unchecked | No Schneider (NS) | Picker team won big; defenders got 30 or fewer |
+| unchecked | Trickless (TL) | Defenders took no tricks |
+| **checked** | Normal | Picker team bumped (60 or fewer) |
+| **checked** | No Schneider (NS) | Picker team got 30 or fewer |
+| **checked** | Trickless (TL) | Picker team took no tricks |
+
+The app does **not** count card points; the scorekeeper chooses the result.
+
+### 3.5 Scoring
+
+**Defender amount** (`d`), before the multiplier:
+
+| | Normal | No Schneider | Trickless |
+|---|---|---|---|
+| Picker team wins | 1 | 2 | 3 |
+| Picker team bumped (double) | 2 | 4 | 6 |
+
+- If the picker team **wins**, each of the defenders **loses `d`**. If the picker team is **bumped**, each defender **gains `d`**.
+- The picker team pays or collects the total:
+  - **With a partner** (3 defenders): picker = 2·d, partner = 1·d
+  - **Alone** (4 defenders): picker = 4·d
+- Sitting players: 0.
+- Multiply everything by the hand's **multiplier** (M).
+
+**Full table (M = 1):** confirmed.
+
+| Result | Picker | Picker alone | Partner | Each defender |
+|---|---|---|---|---|
+| Win, Normal | +2 | +4 | +1 | −1 |
+| Win, No Schneider | +4 | +8 | +2 | −2 |
+| Win, Trickless | +6 | +12 | +3 | −3 |
+| Bump, Normal | −4 | −8 | −2 | +2 |
+| Bump, No Schneider | −8 | −16 | −4 | +4 |
+| Bump, Trickless | −12 | −24 | −6 | +6 |
+
+**Rule check:** every hand adds up to zero across all players. The app tests this.
+
+### 3.6 Multipliers (doublers)
+A hand's multiplier = **starting multiplier + number of times that hand was passed**.
+
+- Starting multiplier is **x1**, or **x2** if scheduled doublers remain (3.7).
+- **Nobody picked:** the same dealer re-deals and it stays the same hand (same hand number, same dealer, same sitters). Each pass adds 1: x1 → x2 → x3 → x4 … (adding, not doubling).
+- Each "Nobody picked" can be **undone** (removes one pass) in case it was tapped by accident.
+- The multiplier applies to **that one hand only**; after the hand is scored, the pass count resets to 0.
+- It stacks with bump and schneider (e.g., an x2 bumped hand: picker −8, partner −4, defenders +4).
+
+### 3.7 Scheduled doublers
+The group can decide "the next **Z** hands are doublers," for example a last round of doublers at the end of the night.
+
+- Each scheduled doubler hand **starts at x2**.
+- The app shows how many remain: **"Doublers left: 3"**.
+- The count goes down by 1 each time a hand is **scored** while doublers remain. Passing a hand doesn't count down.
+- More can be **added any time** (adds to the remaining count). The count can also be edited or set to 0 to cancel.
+- If a scheduled doubler hand is passed, it goes up from x2: x3, x4 … (confirmed).
+- When the count reaches 0, play continues at x1 until more are added.
+- Payments don't affect the count.
+
+### 3.8 Money
+- **$0.25 per point.**
+- The scorekeeper can switch the whole score view between **Points** and **Money** at any time. Money format: `$1.75`, `−$0.50`.
+
+### 3.9 Payments between players
+At any time, record "**A pays B $X**":
+- A's score goes **up** by X ÷ $0.25 points; B's score goes **down** by the same amount.
+- Example: Mike pays Dan $2 → Mike +8, Dan −8.
+- A payment appears as its own row in the score view, marked `$`. It does **not** change the dealer or the doubler count.
+
+### 3.10 Leaving and rejoining
+- **Leaving doesn't settle up and doesn't change anyone's score.** Settling up is a separate, manual step using a payment (3.9), since a player may come back.
+- After they leave, their column stays, grayed out, with their current score. They're skipped in the deal order and in the "who sits" calculation.
+- A player who left can **rejoin** with whatever score they had; they go back into the rotation at their seat.
+- At least 5 active players are needed to keep scoring.
+
+---
+
+## 4. How the data is stored (plain English)
+
+- **Game:** date, list of players in seat order, list of entries, **passes on the current hand**, **scheduled doublers left**.
+- **Player:** name, 2-letter nickname, active or left.
+- **Entry:** a **Hand**, a **Payment**, or a **Leave/Rejoin** marker.
+  - Hand: hand number, dealer, each player's role (Picker / Partner / Defender / Sitting), result (Normal / NS / TL), bump (yes/no), multiplier, number of passes before it was played.
+  - Payment: who paid, who received, amount.
+- **Scores are never stored.** They're always calculated by adding up the entries in order. Editing any earlier hand automatically corrects every row after it.
+- **Hands are never deleted**, only edited.
+
+---
+
+## 5. Screens
+
+### 5.1 Start screen
+- **New Game**, **Continue Game** (if one is in progress), **Past Games**.
+- Starting a new game asks for confirmation if a game is in progress.
+
+### 5.2 New game setup
+- Everyone starts at 0.
+- Asks: "Use players from the last game?" → if yes, those names and nicknames load in their last seat order.
+- Add more players (name + 2-letter nickname; nickname defaults to the first two letters of the name and must be unique in the game); remove players; set seat order.
+- Requires 5–9 players to start.
+- The first dealer defaults to seat 1.
+
+### 5.3 Score view (main screen, portrait)
+A grid:
+- **Header row:** player **nicknames**, one column per seat, seat 1 on the left. Stays visible while scrolling. Tapping a nickname shows the full name.
+- **Left columns:** hand number, then a **code column**.
+- **One row per entry** (hand or payment), newest at the bottom. Opens scrolled to the bottom; scroll up for history.
+- Each cell shows that player's **running total after that entry**.
+
+**Status bar** (always visible above the buttons), for example:
+`Hand 8 · Dealer: Nicki · x3 TRIPLER · Doublers left: 2`
+When the next hand is x2 or more, the multiplier is shown in a bold, colored badge so nobody misses it.
+
+**Cell markers and colors:**
+| Marker | Meaning |
+|---|---|
+| superscript `d` | Dealer |
+| superscript `P` | Picker |
+| superscript `*` | Partner |
+| gray cell | Sitting out (or has left the game) |
+| green cell | Gained points this hand |
+| red cell | Lost points this hand |
+
+**Code column:**
+| Code | Meaning |
+|---|---|
+| (blank) | x1, normal, no bump |
+| `B` | Bump |
+| `x2`, `x3`, … | Multiplier |
+| `NS` | No Schneider |
+| `TL` | Trickless |
+| `$` | Payment row |
+
+Codes combine, e.g. `x2 B NS`.
+
+**Buttons on this screen:**
+- **Score next hand** (big)
+- **Nobody picked**: adds one pass to the current hand (x1 → x2 → x3 …). When passes > 0, an **Undo pass** button appears next to it.
+- **Doublers**: "Add doublers" with quick buttons (**+1**, **+5**, **+1 round** = one per active player) and a number pad to set or clear the count.
+- **Points / $** toggle, **Payment**, **Players**, **Menu** (end game, backup, settings)
+
+**Editing:** tap any hand row → opens that hand in the hand scoring view (5.4), filled in. **Cancel** leaves it unchanged. If **Score** would change any scores, ask "Are you sure you want to change hand #N? Scores after it will be recalculated." There is no delete for hands. Tapping a payment row opens the payment form to edit it or remove it.
+
+### 5.4 Hand scoring view (portrait)
+Players listed in seat order, each showing full name, `D` badge if dealing, **score before this hand**, and their role. Players who have left are hidden or collapsed.
+
+**Defaults for a new hand:**
+- Dealer = the next active seat after the previous hand's dealer (by current seat order).
+- Sitting = calculated from the dealer (3.2).
+- Everyone else = Defender.
+- Result = Normal, Bump = unchecked.
+- Multiplier = starting multiplier + passes (3.6, 3.7).
+
+**Assigning roles.** Each player has exactly one role: Picker, Partner, Defender or Sitting. Dealer is separate and doesn't affect scoring.
+
+*Chosen design (to be tried in Phase 3):* each playing player's row has two buttons, **P** (Picker) and **★** (Partner).
+- Tap **P** → that player is Picker. Tap it again → back to Defender. Tapping **P** on another player moves the Picker role to them.
+- **★** works the same way for Partner.
+- No delay, no confusion between single and double taps, and works the same on iPhone and Android.
+- **Press and hold** a player → menu: **Picker / Partner / Defender / Sitting / Make dealer**.
+- Only one Picker and one Partner at a time.
+
+*(Fallback: the original design, single tap = Picker and double tap = Partner, which has a built-in ⅓-second delay on every tap.)*
+
+**Result controls:**
+- **Result selector:** swipe or tap left/right between **Normal ↔ No Schneider ↔ Trickless**.
+- **Bump checkbox:** tap to check, tap to uncheck. Checking it plays the bump celebration (5.8).
+- **Multiplier button:** shows the current multiplier (e.g. `x2`); each tap adds one. Press and hold → number pad to type any value (also the way to go back down). Used for manual fixes; normally the multiplier is set by "Nobody picked" and scheduled doublers.
+- **Nobody picked** button here too: adds one pass and goes back to the score view (same dealer, same hand).
+
+**Score preview:** before saving, show each player's +/− for this hand next to their name, so mistakes are caught before they're saved.
+
+**Score button** is enabled only when:
+- exactly 5 players are not Sitting, **and**
+- exactly 1 Picker is chosen (Partner optional).
+
+If disabled, it says why (e.g., "Pick a picker", "6 players are in — mark one as sitting").
+
+After scoring → passes reset to 0; if doublers were left, the count goes down by 1; return to the score view with the new row at the bottom.
+
+### 5.5 Players view
+- **Add a player** any time; they go to the last seat and start at 0.
+- **Edit** a player's name or nickname.
+- **Reorder seats** by drag and drop at any time. Past hands are unchanged; future dealer rotation follows the new order.
+- **Leave game:** asks for confirmation, then marks the player as left (3.10). It does **not** record any payment; settling up is done separately with the **Payment** button.
+- **Rejoin:** puts a player who left back in the rotation with their existing score.
+
+### 5.6 Payment form
+From player → To player → amount in dollars (with quick buttons: $1, $2, $5). Shows the point change before saving.
+
+### 5.7 Past games
+List of saved games by date with final totals. Opening one shows its score view **read-only** (no editing). Delete a whole past game with confirmation.
+
+### 5.8 Bump celebration
+When the bump box is checked: a big shake/flash animation plus a loud sound clip ("Damn! You suck at this game!"). Settings has a **mute** switch. Note: iPhones in silent mode may mute web sounds.
+
+---
+
+## 6. Worked examples (these become the automated tests)
+
+### 6.1 Scoring
+7 players, seat order: 1 Commy (CO), 2 Nacho (NA), 3 Curran (CU), 4 Nicki (NI), 5 Steph (ST), 6 Other Steph (OS), 7 Big P (BP).
+
+| # | Dealer | Sitting | Hand | Change | Totals after: CO / NA / CU / NI / ST / OS / BP |
+|---|---|---|---|---|---|
+| 1 | Commy | Commy, Big P | Nacho picks, Nicki partner, Win Normal, x1 | Nacho +2, Nicki +1, Curran/Steph/OS −1 | 0 / 2 / −1 / 1 / −1 / −1 / 0 |
+| 2 | Nacho | Nacho, Commy | Curran picks, OS partner, **Bump** Normal, x1 | Curran −4, OS −2, Nicki/Steph/Big P +2 | 0 / 2 / −5 / 3 / 1 / −3 / 2 |
+| 3 | Curran | Curran, Nacho | Commy picks, Nicki partner, Win **NS**, **x2** | Commy +8, Nicki +4, Steph/OS/Big P −4 | 8 / 2 / −5 / 7 / −3 / −7 / −2 |
+| 4 | Nicki | Nicki, Curran | OS picks **alone**, Win Normal, x1 | OS +4, Commy/Nacho/Steph/Big P −1 | 7 / 1 / −5 / 7 / −4 / −3 / −3 |
+| 5 | Steph | Steph, Nicki | Big P picks **alone**, **Bump** Normal, **x3** | Big P −24, OS/Commy/Nacho/Curran +6 | 13 / 7 / 1 / 7 / −4 / 3 / −27 |
+| 6 | OS | OS, Steph | Nacho picks, Curran partner, Win **TL**, x1 | Nacho +6, Curran +3, Big P/Commy/Nicki −3 | 10 / 13 / 4 / 4 / −4 / 3 / −30 |
+| $ | — | — | Big P pays Commy $2.00 | Big P +8, Commy −8 | 2 / 13 / 4 / 4 / −4 / 3 / −22 |
+| 7 | Big P | Big P, OS | (next hand defaults) | — | — |
+
+Checks for each row: the totals add up to 0. In money after the payment: Commy $0.50, Nacho $3.25, Curran $1.00, Nicki $1.00, Steph −$1.00, OS $0.75, Big P −$5.50.
+
+**Edit test:** change hand 2 to "Win Normal" → Curran +2, OS +1, Nicki/Steph/Big P −1, and rows 2 through the end recalculate.
+
+**More alone-loss tests:** alone, Bump NS, x1 → picker −16, each of the 4 defenders +4. Alone, Bump TL, x2 → picker −48, each defender +12.
+
+### 6.2 Passing and doublers
+1. No doublers scheduled. Hand 8, Commy deals. **Nobody picked** → status shows `Hand 8 · Dealer: Commy · x2`. Nobody picked again → `x3`. **Undo pass** → `x2`. Hand scored at x2 → hand 9 starts at x1, dealer Nacho.
+2. **Add 3 doublers** → status `Doublers left: 3`, next hand x2. Hand scored → `Doublers left: 2`. Next hand: **Nobody picked** → x3 (count stays at 2). Scored at x3 → `Doublers left: 1`. Next hand scored at x2 → `Doublers left: 0`, next hand x1.
+3. With 1 doubler left, **+5** → `Doublers left: 6`.
+
+### 6.3 Leaving
+Steph (seat 5) leaves without settling up; her score stays as it was and no payment row is added. 6 active players remain. Nicki (seat 4) deals → OS, Big P, Commy, Nacho, Curran play; only Nicki sits; Steph's column is grayed. Next dealer is **OS** (seat 6), because seat 5 is skipped. If Steph rejoins, she keeps her old score and is back in the rotation at seat 5.
+
+---
+
+## 7. Build plan
+
+Each phase ends with something you can try on your phone.
+
+| Phase | What gets built | Done when… |
+|---|---|---|
+| 0. Setup ✅ | GitHub account, project created, empty app live on GitHub Pages | You open the link on your phone and see "Hello Sheepshead" |
+| 1. Scoring engine | The math in section 3 + automated tests from section 6 | All tests pass |
+| 2. New game & players | Start screen, setup with nicknames, add/reorder players | You can set up a 7-player game |
+| 3. Hand scoring view | Roles, P/★ buttons, result/bump/multiplier, validation, preview | You can score hands 1–6 from section 6.1 |
+| 4. Score view | Grid, markers, colors, codes, status bar, edit rows | The grid matches section 6.1 exactly |
+| 5. Money, payments, doublers, leaving | $ toggle, payments, Nobody picked + undo, scheduled doublers, leave/rejoin | Sections 6.2 and 6.3 work |
+| 6. Saving & polish | Save/continue, past games (read-only), backup, install to home screen, offline, bump celebration | A full game night on paper + app match |
+| 7. Later | Live read-only view for friends, lifetime stats | — |
+
+---
+
+## 8. Ideas for later
+- **Live view:** the scorekeeper's phone publishes the game; friends open a link and see the score view (read-only). Needs a small free online database (e.g., Firebase or Supabase).
+- **Lifetime stats** across nights: total winnings, hands picked, pick win %, times bumped, times nobody picked, biggest night.
+- Share a screenshot / image of the final scores to the group chat.
+- Record your own voice clips for the bump sound.
+
+---
+
+## 9. Open questions
+
+None right now.
+
+## 10. Decisions log
+- Picker alone: +4 / +8 / +12 wins; −8 / −16 / −24 losses (×M). Confirmed.
+- Nobody picked: same dealer, same hand; multiplier +1 per pass; undoable; current multiplier always visible.
+- Scheduled doublers: next Z hands start at x2, with a countdown; can add more any time. A passed scheduled doubler goes to x3, x4 …
+- Role entry: P / ★ buttons per player, to be tried in Phase 3 (fallback: single/double tap).
+- Leaving: no automatic settle-up; settling up is a separate manual payment. Column stays grayed; skipped in rotation; can rejoin with their existing score.
+- Hands are never deleted, only edited. Payment rows can be edited or removed.
+- 2-letter nicknames, defined along with the real name.
+- Editing a past hand's dealer doesn't change later hands.
+- Past games are view-only.
