@@ -1,0 +1,23 @@
+.home {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.home h1 {
+  margin: 0;
+  /* Scales with the screen width: big on desktop, still fits on a phone. */
+  font-size: clamp(2.5rem, 10vw, 5rem);
+  line-height: 1.1;
+}
+
+.home p {
+  margin: 0;
+  font-size: clamp(1.25rem, 5vw, 1.75rem);
+}
