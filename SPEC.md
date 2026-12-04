@@ -429,6 +429,7 @@ Each phase ends with something you can try on your phone.
 - **Lifetime stats** across nights: total winnings, hands picked, pick win %, times bumped, times nobody picked, biggest night.
 - Share a screenshot / image of the final scores to the group chat.
 - Record your own voice clips for the bump sound.
+- **Payments from any phone:** let phones that aren't scoring record payments (settling up), instead of only the scorer (v0.13 decided scorer-only for now). Likely wanted at some point.
 - **Venmo payouts:** each roster profile gets a Venmo username. The payment window shows a **QR code** that the payer scans with their own phone; it opens their Venmo app ready to pay the right person the right amount, using a link like `venmo.com/USERNAME?txn=pay&amount=2.00&note=Sheepshead`.
 
 ---
