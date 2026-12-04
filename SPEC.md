@@ -1,8 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.4 · Dec 4, 2026
-**Status:** Phase 0 done. Building Phase 1 (scoring engine). This file is the source of truth for the app.
+**Version:** 0.5 · Dec 4, 2026
+**Status:** Phases 0–1 done. Building Phase 2 (new game & players). This file is the source of truth for the app.
 
+**Changes in v0.5:** nickname and name details; at most 9 players at any time; the current game is saved automatically; a replaced game with scored hands is kept for Past Games.
 **Changes in v0.4:** payments must be in $0.25 steps.
 **Changes in v0.3:** a passed scheduled doubler goes to x3 (confirmed); P / ★ role buttons chosen, to be tried in Phase 3; leaving the game no longer includes settling up, which stays a separate manual payment.
 **Changes in v0.2:** confirmed scoring for a picker who goes alone; "Nobody picked" re-deal flow; scheduled doublers with a countdown; leaving and rejoining; 2-letter nicknames; hands can be edited but never deleted; past games are view-only; one-tap role buttons replace single/double tap.
@@ -159,12 +160,15 @@ At any time, record "**A pays B $X**":
 
 ### 5.1 Start screen
 - **New Game**, **Continue Game** (if one is in progress), **Past Games**.
-- Starting a new game asks for confirmation if a game is in progress.
+- Starting a new game asks for confirmation if a game is in progress. If that game has any scored hands, it's kept for Past Games rather than deleted.
+- The game in progress is saved on the phone after every change.
 
 ### 5.2 New game setup
 - Everyone starts at 0.
 - Asks: "Use players from the last game?" → if yes, those names and nicknames load in their last seat order.
 - Add more players (name + 2-letter nickname; nickname defaults to the first two letters of the name and must be unique in the game); remove players; set seat order.
+  - Nicknames are exactly 2 letters, shown in capitals. Names are up to 24 characters.
+  - Seat order is changed by dragging a row's ☰ handle, or with ▲ ▼ buttons as a backup.
 - Requires 5–9 players to start.
 - The first dealer defaults to seat 1.
 
@@ -247,7 +251,7 @@ If disabled, it says why (e.g., "Pick a picker", "6 players are in — mark one 
 After scoring → passes reset to 0; if doublers were left, the count goes down by 1; return to the score view with the new row at the bottom.
 
 ### 5.5 Players view
-- **Add a player** any time; they go to the last seat and start at 0.
+- **Add a player** any time; they go to the last seat and start at 0. A game can't have more than 9 players.
 - **Edit** a player's name or nickname.
 - **Reorder seats** by drag and drop at any time. Past hands are unchanged; future dealer rotation follows the new order.
 - **Leave game:** asks for confirmation, then marks the player as left (3.10). It does **not** record any payment; settling up is done separately with the **Payment** button.
@@ -336,3 +340,5 @@ None right now.
 - Editing a past hand's dealer doesn't change later hands.
 - Past games are view-only.
 - Payments must be in $0.25 steps, so scores are always whole points.
+- Nicknames: exactly 2 letters, capitals. Names: up to 24 characters. At most 9 players at any time.
+- Starting a new game never deletes a game with scored hands; it's kept for Past Games.
