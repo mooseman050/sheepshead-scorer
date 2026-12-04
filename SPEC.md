@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.14 · Dec 4, 2026
-**Status:** Phases 0–5, 6a, 6b-1 and 6b-2 done (v0.9 and v0.10 = changes after testing Phase 5). v0.14 fixes a bug found testing 6b-2 (no overwrites). Next: 6c. This file is the source of truth for the app.
+**Version:** 0.15 · Dec 4, 2026
+**Status:** Phases 0–5, 6a, 6b-1, 6b-2 and 6c done (v0.9 and v0.10 = changes after testing Phase 5; v0.14 = a bug fix after 6b-2). Next: 6d. This file is the source of truth for the app.
+
+**Changes in v0.15 (Phase 6c, profiles and ending games):** a shared **roster** of player profiles (name, nickname unique in the roster, optional Venmo username) with a Roster screen to add, edit and archive (5.11); games are started by **picking from the roster** with **Same as last game** and **+ New player**, and players added mid-game come from the roster too (5.2, 5.5); games refer to profiles, so renaming someone renames them everywhere, past games included; **"Who's scoring on this phone?"** is a pick from the roster (5.14); each group's existing games are **converted** to profiles, matched by name, with a note saying what was converted (5.11). **End game** with final totals in points and dollars (5.1). **Auto-end** after 24 hours with no activity, on the scorer's phone even offline, and by **any** phone in the group when the game has gone stale (e.g. the scorer's phone died) (5.1). A game **started with no connection** stays on that phone until it's back online, never replaces another phone's game, and is labeled **Started offline** (5.7). **Past Games** screen: list newest first with the biggest winner and loser, read-only score grid with Points/$, delete with confirmation (5.7). New app **icon**: a fluffy white sheep with a tilted gold crown (5.10); the manifest and iPhone icon are now linked from the page (they weren't, so installed apps had no proper icon). Backups include the roster (backup version 2, 5.9).
 
 **Changes in v0.14 (bug fix: no overwrites):** a phone that was offline could keep scoring (or take over) while another phone took over online, and when it reconnected its changes **overwrote** the other phone's scores. Fixed (5.14): every change to the game in progress carries a **version number** and is refused unless it's exactly the next version of what the database has, so an out-of-date copy can never replace newer data; the security rules check the scorer **stored in the database**; **taking over needs a live connection** and is confirmed by the database (a transaction) before this phone becomes the scorer, otherwise the button is disabled with "You need a connection to take over scoring."; the scorer's phone checks in ("last seen") about every 30 seconds while online, and a scorer not seen for over a minute counts as **offline**, so taking over from them first shows a warning and asks a second time. The scorer can still score offline when nobody takes over.
 
@@ -54,7 +56,7 @@ A **scoring-only** phone app for our Sheepshead group. We deal and play with rea
 | Security | Firestore security rules (`firestore.rules`, published in the Firebase console) | Only signed-in phones that know the group's code can read or write it; nobody can list or find groups; only the scorer's phone can change the game in progress (5.14) |
 | Backup | Export / import one backup file with the group's games (5.9) | An extra copy outside Firebase |
 
-**Storage note:** the phone keeps only which group it's in, the time of its last backup, its scorer name, the scorer's changes not yet confirmed by the database (and any refused after a take-over, until read), and the database's offline copy. On iPhones, an app added to the home screen has **separate storage from Safari**, so it joins the group separately (5.13).
+**Storage note:** the phone keeps only which group it's in, the time of its last backup, which roster profile scores on it (and that name), the scorer's changes not yet confirmed by the database (and any refused after a take-over, until read), a game started with no connection until it reaches the group (5.7), the date of the game in progress it last saw (to say if it was ended automatically), and the database's offline copy. On iPhones, an app added to the home screen has **separate storage from Safari**, so it joins the group separately (5.13).
 
 ---
 
@@ -174,11 +176,14 @@ At any time, record "**A pays B $X**":
 - **Group** (in the shared database): name, and whether it's a **Practice** group. Its ID is a random 12-character code that's also the invite code (5.13). Under it:
   - **Current state:** the one **game in progress** (or none), **who is scoring it** (the scoring phone's ID, their name, when they became scorer, when they last changed anything; 5.14), a **version number** (one higher with every change; a change that isn't exactly the next version is refused, so nothing is ever overwritten), and the **last players** (offered when a new game starts).
   - **Last seen:** which phone checked in as the scorer, and when (the database's clock). Kept apart from the game so check-ins never change its version. The scorer is kept next to the game, not inside it, so taking over never changes the game itself, its backups or Past Games.
-  - **Past games:** finished, replaced and imported games. Each one's ID comes from its contents, so the same game is never stored twice.
-- Each phone remembers only **which group it's in** (with the name, to show offline) and the **name of whoever scores on it** (5.14).
+  - **Version number and "last changed" time:** the database's own clock when the current state last changed (used for auto-end, 5.1).
+  - **Past games:** ended, auto-ended, replaced, imported and "started offline" games, each with how it got there and when it was saved. Each one's ID comes from its contents when it was first saved, so the same game is never stored twice (converting a game to profiles keeps its ID).
+  - **Roster:** one record per player profile: name, nickname, Venmo username (or empty), archived (yes/no) (5.11).
+- Each phone remembers only **which group it's in** (with the name, to show offline) and **which roster profile scores on it** (5.14).
 
-- **Game:** date, list of players in seat order, list of entries, **passes on the current hand** (how much the current multiplier was raised above its starting value), **scheduled doublers left**, and the **chosen next dealer** (only when the scorekeeper picked someone other than the usual next dealer; cleared when a hand is scored).
-- **Player:** name, nickname (1–4 letters or numbers), active or left.
+- **Game:** date, list of players in seat order, list of entries, **passes on the current hand** (how much the current multiplier was raised above its starting value), **scheduled doublers left**, the **chosen next dealer** (only when the scorekeeper picked someone other than the usual next dealer; cleared when a hand is scored), and **started offline** (yes, if it was started on a phone with no connection; 5.7).
+- **Player:** name, nickname (1–4 letters or numbers), active or left, and the **roster profile** they are (5.11). The name and nickname shown always come from the profile, so a rename shows everywhere; the copy in the game is only a fallback.
+- **Profile:** name (up to 24 characters), nickname (1–4 letters or numbers, unique in the roster including archived profiles), Venmo username (optional), archived.
 - **Entry:** a **Hand**, a **Payment**, or a **Leave/Rejoin** marker.
   - Hand: hand number, dealer, each player's role (Picker / Partner / Defender / Sitting), result (Normal / NS / TL), bump (yes/no), multiplier, number of passes before it was played.
   - Payment: who paid, who received, amount.
@@ -190,7 +195,7 @@ At any time, record "**A pays B $X**":
 ## 5. Screens
 
 ### 5.1 Start screen
-- **New Game**, **Continue Game** (if one is in progress), **Past Games**.
+- **New Game**, **Continue Game** (if one is in progress), **End game** (scorer only, when a game is in progress), **Past Games**, **Roster**.
 - Starting a new game asks for confirmation if a game is in progress. If that game has any scored hands, it's kept for Past Games rather than deleted.
 - The game in progress is saved to the group after every change; every phone in the group sees it within a second or two.
 - **Group label** at the top: the group's name (with a purple **PRACTICE** tag for a practice group) and a live/offline line, e.g. "Live: in step with the group" or "Offline: changes are saved on this phone and will sync when you're back online". Tapping it opens Group settings (5.13).
@@ -198,14 +203,20 @@ At any time, record "**A pays B $X**":
 - **Continue Game** also says who is scoring: "You're scoring (as Mike)" or "Viewing · Mike is scoring".
 - While a game is in progress, **New Game** only works on the scorer's phone; on other phones it's grayed out with "Only the scorer can start a new game. Open the game and tap Take over scoring." With no game in progress, any phone can start one. Starting a new game makes that phone the scorer.
 - **Backup** section: **Export backup** (with "Last backup: 3 days ago" or "Never" under it) and **Import backup**. See 5.9.
-- **Auto-end (Phase 6c):** if the current game has had no activity for 24 hours (nothing added or changed), it ends automatically and moves to Past Games. The next time the app opens it shows a short note, e.g. "Your game from Fri, Dec 4 ended automatically and was moved to Past Games."
+- **End game** (scorer only): asks "End this game? The game (…) ends for every phone in the group and moves to Past Games. You'll see the final totals next." Then **Final totals**: every player, highest first, in points and dollars (payments included, so it's what each still collects or pays). **Done** goes to the start screen. The group has no game in progress; its players are offered as **Same as last game**.
+- **Auto-end:** a game with no activity for **24 hours** (nothing added or changed, and nobody took over) ends automatically and moves to Past Games, labeled **Ended automatically**. A short note says so: "Your game from Fri, Dec 4 was ended automatically after 24 hours with no activity, and moved to Past Games."
+  - **On the scorer's phone** it goes by the time of the game's last change on that phone, so it **works offline**: a game not touched for 24 hours is ended when the app opens (or while it's open), and sent to the group as a finished game when the phone is back online.
+  - **Stale shared game:** if the group's game hasn't changed for 24 hours by the database's own clock (e.g. the scorer's phone died), **any** phone in the group that opens the app (online) ends it. The security rules allow this and check the 24 hours with the database's clock.
+  - Every phone that saw that game in progress shows the note the next time the app opens.
+  - If the database refuses the end (for example someone took over and scored meanwhile), nothing changes and the game carries on.
 
 ### 5.2 New game setup
 - Everyone starts at 0.
-- Asks: "Use players from the last game?" → if yes, those names and nicknames load in their last seat order.
-- Add more players (name + nickname; nickname defaults to the first two letters of the name and must be unique in the game); remove players; set seat order.
+- **Pick players from the roster** (5.11) by tapping them: seat order = the order they're tapped (tap again to take someone out). Archived profiles aren't shown.
+- **Same as last game** (when there was one): picks the last game's players in their seat order (anyone since archived is left out).
+- **+ New player**: name + nickname (nickname defaults to the first two letters of the name and must be unique in the roster); saved to the roster and picked.
   - Nicknames are 1 to 4 letters or numbers (e.g. `CO`, `BIGP`, `J`, `ST2`), shown in capitals. Names are up to 24 characters.
-  - Seat order is changed by dragging a row's ☰ handle, or with ▲ ▼ buttons as a backup.
+  - Seat order is changed by dragging a row's ☰ handle, or with ▲ ▼ buttons as a backup; ✕ takes someone out.
 - Requires 5–9 players to start.
 - The first dealer defaults to seat 1.
 
@@ -252,7 +263,7 @@ Codes combine, e.g. `x2 B NS`.
 **Buttons on this screen:**
 - **Score next hand** (big)
 - **Add doublers**: quick buttons (**+1**, **+5**, **+1 round** = one per active player) and a number pad to set the count to any number (0 cancels).
-- **Points / $** toggle, **Payment**, **Players**, **Home**. *(Menu with end game and settings comes in Phase 6c.)*
+- **Points / $** toggle, **Payment**, **Players**, **Home**. **End game** is on the start screen (Home), to keep it away from the buttons used every hand.
 
 **View-only (phones that aren't scoring, 5.14):** a **"Viewing · Mike is scoring"** banner at the top with a **Take over scoring** button. Score next hand, Add doublers, Payment, Players, the multiplier button and the `Dealer: …` button are gone (the multiplier and dealer are still shown as plain text). Tapping a hand row shows that hand's details read-only: dealer, picker, partner, result, multiplier, who sat, and each player's +/− for the hand. Payment rows can't be tapped. Points / $ and Home work as usual (Points / $ is per phone). The grid updates live as the scorer enters hands.
 
@@ -299,8 +310,8 @@ If disabled, it says why (e.g., "Pick a picker", "6 players are in — mark one 
 After scoring → passes reset to 0; if doublers were left, the count goes down by 1; return to the score view with the new row at the bottom.
 
 ### 5.5 Players view
-- **Add a player** any time; they go to the last seat and start at 0. A game can't have more than 9 players.
-- **Edit** a player's name or nickname.
+- **Add a player** any time by tapping them in the roster (or **+ New player**, which also saves them to the roster); they go to the last seat and start at 0. A game can't have more than 9 players. People already in the game aren't offered.
+- **Edit** a player's name or nickname: this edits their roster profile, so it changes everywhere, past games included.
 - **Reorder seats** by drag and drop at any time. Past hands are unchanged; future dealer rotation follows the new order.
 - **Leave game** (tap ✎ on the player): asks for confirmation, then marks the player as left (3.10). It does **not** record any payment; settling up is done separately with the **Payment** button. Not allowed if fewer than 5 active players would remain; the reason is shown. The confirmation says their score stays as it is; the reminder to settle up with the **Payment** button only appears if their score isn't 0.
 - **Rejoin:** puts a player who left back in the rotation with their existing score.
@@ -311,8 +322,11 @@ From player → To player → amount in dollars. Shows the point change before s
 - **+$1** and **+$0.25** add that much on every tap. **Full balance** sets the amount to the payer's full amount owed. **Clear** sets it to $0. The amount can also be typed.
 
 ### 5.7 Past games
-Games land here when they're ended (an **End game** button, Phase 6c), replaced by a new game, or auto-ended after 24 hours with no activity (5.1).
-List of saved games by date with final totals. Opening one shows its score view **read-only** (no editing). Delete a whole past game with confirmation.
+Games land here when they're ended (**End game**), auto-ended after 24 hours with no activity (5.1), replaced by a new game, imported from a backup, or started offline while another phone started a different game (below).
+- **List**, newest first: date, number of hands, players (nicknames), the **biggest winner** and **biggest loser** with points and dollars, e.g. "Biggest winner: Nacho +13 (+$3.25)". Winner and loser count **hands only**, so settling up with payments during the night doesn't hide who won; ties list everyone tied. Labels: **Started offline**, **Ended automatically**, **Imported**.
+- **Opening one** shows its score grid **read-only** (no editing), with **Points / $**, **Back** and **Delete**. Tapping a hand shows its details.
+- **Delete** asks first: "Delete this past game? This removes it from history and stats for everyone." Any phone in the group can delete.
+- **Games started offline:** a game started on a phone with no connection (and no game in progress on that phone) stays on that phone and is scored there as usual. When the phone is back online it becomes the group's game in progress, if the group still has none. If another phone started a game meanwhile, the offline game goes to Past Games instead and never replaces it ("While this phone was offline, Nacho started another game. The game you started offline (Fri, Dec 4) was saved to Past Games, labeled "Started offline"."). If it was ended (or auto-ended) before the phone got back online, it goes **straight to Past Games** and never becomes the group's game in progress. These games are labeled **Started offline** everywhere.
 
 ### 5.8 Bump celebration
 When the bump box is checked: a big shake/flash animation plus a spoken phrase. Settings has a **mute** switch. Note: iPhones in silent mode may mute web sounds.
@@ -322,26 +336,33 @@ When the bump box is checked: a big shake/flash animation plus a spoken phrase. 
 
 ### 5.9 Backup and restore
 Reached from the start screen. Works on the **group's** data (v0.12).
-- **Export backup** saves **all** the group's data as one file: the current game, past games, the last players, and anything added later (roster, settings, bump phrases). The file is named like `sheepshead-backup-2026-12-04.json`. On phones it opens the **share sheet**, so it can be saved to Files or sent to yourself; where sharing a file isn't possible it downloads instead.
+- **Export backup** saves **all** the group's data as one file: the current game, past games, the last players, the roster (from v0.15), and anything added later (settings, bump phrases). The file is named like `sheepshead-backup-2026-12-04.json`. On phones it opens the **share sheet**, so it can be saved to Files or sent to yourself; where sharing a file isn't possible it downloads instead.
 - **Last backup** (remembered per group on each phone): shown under the button as "Last backup: today / yesterday / 3 days ago" or "Never". It counts a backup as made when the share sheet or download finished (not when cancelled).
 - **Import backup** picks a backup file and shows what's in it, e.g. "1 game in progress (Fri, Dec 4 · 7 players · hand 12), 2 past games. Backup saved Fri, Dec 4.", and what it will add to the group. After confirmation it **adds** to the group (changed in v0.12 from replacing everything); it never deletes or replaces anything in the group:
   - Past games are added, skipping any the group already has. **Importing the same backup twice adds nothing.**
   - The backup's game in progress becomes the group's game in progress if the group has none; otherwise it's added to past games (if anything was recorded in it).
   - The last players are filled in only if the group has none.
+  - Roster profiles the group doesn't have are added; one whose nickname is already taken gets a number (ST → ST2). Imported games from before profiles are converted (5.11).
   - A file that isn't a backup, is damaged, or is from a newer version of the app is refused with a plain message and nothing changes.
 - **Old phone-only games:** games saved on a phone before groups (v0.11 and earlier) are offered once on the start screen: "Copy into group" (the same as importing them) or "Don't copy". Old phone-only backup files import the same way.
-- **File format:** a JSON text file with `app: "sheepshead-scorer"`, a **backup version number** (starts at 1), when it was saved, and the data. Each future change to the format raises the version, and the app keeps the code to upgrade every older version, so old backups can always be imported.
+- **File format:** a JSON text file with `app: "sheepshead-scorer"`, a **backup version number** (1; 2 from v0.15, adding the roster), when it was saved, and the data. Each future change to the format raises the version, and the app keeps the code to upgrade every older version, so old backups can always be imported.
 
 ### 5.10 Install, offline and updates
-- **Install:** the app can be added to the home screen on iPhone (Safari → Share → Add to Home Screen) and Android (Chrome → Install app / Add to Home screen). It opens full screen, portrait, with no browser bars, named "Sheepshead Scorer" (short name "Sheepshead" under the icon), with its own icon (a sheep on a playing card) and dark colors matching the app.
+- **Install:** the app can be added to the home screen on iPhone (Safari → Share → Add to Home Screen) and Android (Chrome → Install app / Add to Home screen). It opens full screen, portrait, with no browser bars, named "Sheepshead Scorer" (short name "Sheepshead" under the icon), with its own icon and dark colors matching the app.
+- **Icon** (v0.15): a fluffy white cartoon sheep with a small gold crown sitting askew on its head, on the app's dark background. One original SVG (`public/icons/sheep.svg`), with PNGs made from it: 192 and 512 for Android, a "maskable" 512 with extra margin (Android crops icons into circles), 180 for the iPhone home screen, and a 32 favicon. A phone that already has the app keeps its old icon until it's removed and added to the home screen again.
 - **Offline:** once the app has been opened once with internet, it opens and works fully with no internet.
 - **Updates:** when a new version is published, the app downloads it in the background and shows a small **"New version available — tap to update"** bar. Tapping it switches to the new version right away; it never silently stays on the old one. The game in progress is kept.
 
 ### 5.11 Player roster (Phase 6c)
-- A saved list of players: **name**, **nickname**, and later a **Venmo username** (section 8).
-- A new game is started by **picking players from the roster** (seat order can still be changed). People added on the spot are saved to the roster.
+- The group's shared list of player **profiles**: **name**, **nickname** (1–4 letters or numbers, unique in the roster, archived profiles included, so an old score grid never shows two people with the same nickname), and an optional **Venmo username** (stored now, used in a later phase, section 8).
+- **Roster screen** (start screen → Roster): **+ New player**; tap ✎ to edit name, nickname or Venmo; **Archive** / **Unarchive**; archived profiles are under "Show archived". Any phone in the group can change the roster (not just the scorer).
+  - **Archive** hides a profile from the pickers but keeps their games and stats.
+  - **Delete** is only offered for someone who has never played in a game; anyone who has played can only be archived.
+  - **Editing** a name or nickname changes it everywhere, including past games (games point to the profile; the name shown always comes from it).
+- A new game is started by **picking players from the roster** (5.2); mid-game additions too (5.5). People added on the spot are saved to the roster.
 - Stats (Phase 6d) follow the roster profile, so a player keeps their history across games even if seats change.
 - The roster is included in backups (5.9).
+- **Converting existing games:** the first time a phone with this version opens a group (each group separately, Practice included), every player in the group's games who has no profile is linked to one, **matched by name** (capitals and extra spaces don't matter, so "commy" and "Commy" are one person). Anyone not in the roster gets a new profile with their name and nickname; if that nickname is already someone else's, a number is added (ST → ST2). Scores don't change. A note says what was converted, e.g. "3 games were linked to player profiles. 7 players were added to the roster: Big P (BP), Commy (CO), …. Nickname changed to keep them unique: Stephen ST → ST2." Past games are converted by whichever phone opens first; the game in progress by the scorer's phone (the only one allowed to change it). Imported games are converted the same way.
 
 ### 5.12 Settings (Phase 6e)
 - Bump sound **mute** switch.
@@ -355,13 +376,13 @@ Reached from the start screen. Works on the **group's** data (v0.12).
 - **iPhone catch:** a texted link opens in Safari, and a home-screen app has separate storage from Safari. So after joining in a browser, the app shows **Copy invite link** and the steps: copy the link → Share → Add to Home Screen → open the app → **Paste** → **Join** (or type the code). On Android the installed app shares Chrome's storage, so it's already in the group.
 - **Group settings** (tap the group label on the start screen): which group this phone is in (real or PRACTICE, plus the live/offline line), rename the group, the code and link with **Share link** and **Copy link**, home-screen steps, and **Leave this group on this phone** (with confirmation; the group's games aren't touched) to switch groups.
 - **Practice group:** a separate group for testing (e.g. kept in Safari while the real group is in the home-screen app). Its games never appear in the real group's history or stats. It's marked everywhere: a purple PRACTICE tag next to its name and a purple frame around every screen. A group can't be switched between practice and real.
-- **Security rules** (`firestore.rules`): a phone must be signed in (anonymously) and know a group's exact code to read or write it; nobody can list or search groups; groups can't be deleted; only the name can be changed.
+- **Security rules** (`firestore.rules`): a phone must be signed in (anonymously) and know a group's exact code to read or write it; nobody can list or search groups; groups can't be deleted; only the name can be changed. Any phone in the group can add, edit and delete roster profiles (name 1–24 characters, nickname 1–4, Venmo up to 30, with the database's own time) and add, update and delete past games.
 - **Scorer role:** see 5.14.
-- **Scorer name:** Group settings has **Who's scoring on this phone** with the name and **Save**.
+- **Scorer:** Group settings has **Who's scoring on this phone** with the name and **Change** (a pick from the roster, 5.14).
 
 ### 5.14 One scorer at a time (Phase 6b-2)
 - **Who's scoring:** the game in progress records the scorer: that phone's ID (its anonymous sign-in ID), the name typed on it, when it became scorer, and when it last changed anything ("last active"). On iPhone, Safari and the home-screen app count as different phones.
-- **Scorer name:** the first time a phone starts a game, takes over, or imports a game in progress, it asks **"Who's scoring on this phone?"** (1–24 characters). The phone remembers it; it's changed in Group settings (5.13) and takes effect with the scorer's next change. *(Linked to player profiles in Phase 6c.)*
+- **Scorer name:** the first time a phone starts a game, takes over, or imports a game in progress, it asks **"Who's scoring on this phone?"**: tap someone in the roster, or **+ New player** (v0.15; it was a typed name before). The phone remembers the profile (per group); it's changed in Group settings (5.13). The scorer's name follows the profile, so a rename shows with the scorer's next change. A phone that had a typed name is linked to the profile with that name automatically; with no match it asks once.
 - **Only the scorer's phone can change the game:** hands (new and edits), payments, players (add, edit, seats, leave, rejoin), Add doublers, the multiplier, the dealer, Discard, and New Game while a game is in progress. Every other phone is **view-only** (5.3).
 - **Starting a new game** (or importing a game in progress when there is none) makes that phone the scorer.
 - **Presence ("last seen"):** while the scorer's phone is online (and the app is open), it checks in about every 30 seconds, and again as soon as the app comes back to the screen. Other phones treat the scorer as **offline** if it hasn't been seen for over a minute (counting from its last check-in, or from when it became scorer or last changed the game if that's later). The viewing banner then says "Viewing · Mike is scoring · offline". Phones that aren't scoring never check in.
@@ -372,7 +393,7 @@ Reached from the start screen. Works on the **group's** data (v0.12).
 - **Scoring offline:** the scorer's phone can keep scoring with no signal. If nobody takes over in the meantime, its changes are sent in order when it reconnects and sync normally.
 - **No overwrites, ever:** every change to the game in progress must be exactly the next version of what the database has, and must come from the scorer the database has. So a change made on an out-of-date copy (for example by a phone that was offline while someone took over and scored) is refused instead of replacing newer hands.
 - **Offline scorer after a take-over:** the scorer's phone keeps a note of its changes until the database confirms them. If it was offline and kept scoring after someone else took over, the database refuses those changes when it reconnects; the phone switches to view-only ("Nacho took over scoring.") and shows **"These 2 changes weren't saved"**: "Nacho took over scoring while this phone was offline, so these couldn't be saved. Ask Nacho to enter them again:" and one line per change with its details, e.g. `Hand 9: Nacho picked with Curran · Won, No Schneider · x2 · Dealer: Nicki · Commy −2, Nacho +8, …`, `Payment: Steph paid Nacho $1.00`, `Steph left`, `New player: Joe (JO)`; an edited hand starts with `Changed:`. Doubler and multiplier changes aren't listed. The list stays (even if the app is closed) until **OK, they've been re-entered** is tapped.
-- **Security rules** (`firestore.rules`): every change to the game in progress must be exactly the next version of what the database has. Only the phone the database has as the scorer can change the game in progress. Any phone in the group can take over: a change that touches only the scorer (and the version), and makes this phone the scorer. With no game in progress, any phone can start one and becomes its scorer. Only the scorer's phone can write "last seen", with the database's own time. Past games can still be added by any phone in the group (imports).
+- **Security rules** (`firestore.rules`): every change to the game in progress must be exactly the next version of what the database has. Only the phone the database has as the scorer can change the game in progress (including **End game**). Any phone in the group can take over: a change that touches only the scorer (and the version), and makes this phone the scorer. With no game in progress, any phone can start one and becomes its scorer. **Auto-end:** any phone in the group may end a game that hasn't changed for 24 hours by the database's own clock; that change may only clear the game (not the scorer or last players). Only the scorer's phone can write "last seen", with the database's own time. Past games can still be added by any phone in the group (imports, auto-end, games started offline).
 
 ---
 
@@ -426,7 +447,7 @@ Each phase ends with something you can try on your phone.
 | 6a. Install, offline, backup ✅ | Home-screen install (iPhone + Android), works offline, "New version available" message, backup export/import (5.9, 5.10) | Installed app opens with no internet; a backup exports and imports back |
 | 6b-1. Shared database ✅ | Firebase Firestore with anonymous sign-in and offline support; create/join a group by invite link or code; live sync; security rules; Discard game; Group settings; Practice group; backup with the group's data (5.9, 5.13) | Two phones in the same group see each hand within a second or two |
 | 6b-2. Scorer role ✅ | One scorer at a time per game; scorer name; view-only mode with hand details; **Take over scoring** with a confirmation; unsaved offline changes listed; security rules (5.14) | Only the scorer's phone can enter hands; another phone can take over |
-| 6c. Profiles, ending games | Player roster (5.11), End game, auto-end after 24 hours, Past Games screen (read-only) | A finished game shows in Past Games |
+| 6c. Profiles, ending games ✅ | Player roster with archive and Venmo username (5.11), picking players from it, converting existing games, End game with final totals, auto-end after 24 hours (also offline, and by any phone for a stale game), games started offline, Past Games screen (read-only, delete), new icon (5.1, 5.7, 5.10) | A finished game shows in Past Games |
 | 6d. Lifetime stats | Stats across games, per roster profile | Stats match a few games added up by hand |
 | 6e. Bump celebration | Animation, spoken bump phrases, Settings with mute and phrase list (5.8, 5.12) | Checking bump says a random phrase |
 | 7. Later | Venmo payouts with a QR code (section 8) | — |
@@ -491,3 +512,11 @@ None right now.
 - No overwrites (v0.14, bug fix): every change to the game in progress carries a version number and is refused unless it's exactly the next version of what the database has; the security rules check the scorer stored in the database, not the one in the change. Chosen instead of saving each hand as its own record: the same protection with a much smaller change, and it still lets the scorer score offline.
 - Taking over needs a live connection (v0.14): it's a database transaction, and this phone only becomes the scorer once the database confirms it. Offline, the button is disabled with "You need a connection to take over scoring."
 - Presence (v0.14): the scorer's phone checks in about every 30 seconds while online; not seen for over a minute = offline. Taking over from an offline scorer shows a warning ("any hands Mike enters while offline won't be saved") and a second confirmation. Taking over from an online scorer is unchanged.
+- Player profiles (v0.15): one shared roster per group. Nicknames are unique in the roster, archived profiles included. Games point to profiles and always show the profile's current name, so renames reach past games. Profiles that played are archived, never deleted. Venmo username stored now for the later payouts phase.
+- Converting old games (v0.15): players are matched to profiles by name (ignoring capitals and extra spaces); clashing nicknames get a number. A converted player's new profile gets an ID made from the name, so two phones converting at once make the same profiles instead of copies.
+- "Who's scoring on this phone?" (v0.15): a pick from the roster instead of a typed name; a phone's typed name is linked to the profile with the same name.
+- End game (v0.15): scorer only, with a confirmation, then final totals in points and dollars. It's on the start screen rather than the score view.
+- Auto-end (v0.15): 24 hours with no activity. The scorer's phone uses its own record (works offline); any other phone uses the database's "last changed" time, which the security rules check with the database's clock. The game and its move to Past Games happen together or not at all, so a refused end never leaves a stray copy in Past Games.
+- Games started offline (v0.15): kept on the phone until it's back online, then they become the group's game only if there's none; otherwise (or if ended first) they go straight to Past Games, labeled "Started offline". Chosen so an offline game can never replace or be lost to a game started on another phone.
+- Past Games winner and loser (v0.15): counted from hands only, so mid-night settling up with payments doesn't change who won. Final totals after End game include payments (what's still owed).
+- Icon (v0.15): a fluffy white sheep with a tilted gold crown, replacing the sheep on a playing card.

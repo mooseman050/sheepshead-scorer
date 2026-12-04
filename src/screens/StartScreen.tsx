@@ -23,6 +23,10 @@ interface Props {
   onContinue: () => void
   onNewGame: () => void
   onDiscard: () => void
+  /** End game (scorer only, after a confirmation): final totals, then it moves to Past Games. */
+  onEndGame?: () => void
+  onPastGames?: () => void
+  onRoster?: () => void
   onGroupSettings: () => void
   loadData: () => Promise<AllData>
   planImport: (data: AllData) => Promise<ImportPlan>
@@ -31,6 +35,7 @@ interface Props {
 
 export function StartScreen(props: Props) {
   const { group, loaded, sync, game, onContinue, onNewGame, onDiscard, onGroupSettings } = props
+  const { onEndGame = () => {}, onPastGames = () => {}, onRoster = () => {} } = props
   const scorer = props.scorer ?? null
   const scoring = props.scoring ?? false
   const viewing = !!game && !scoring
@@ -39,7 +44,7 @@ export function StartScreen(props: Props) {
     : scoring
       ? `You’re scoring${scorer ? ` (as ${scorer.name})` : ''}`
       : `Viewing · ${scorer ? `${scorer.name} is scoring` : 'nobody is scoring'}`
-  const [confirming, setConfirming] = useState<'new' | 'discard' | null>(null)
+  const [confirming, setConfirming] = useState<'new' | 'discard' | 'end' | null>(null)
   const about = game && `${formatDate(game.date)} · ${game.players.length} players · Hand ${gameStatus(game).handNumber}`
 
   return (
@@ -73,10 +78,20 @@ export function StartScreen(props: Props) {
             New Game
             {viewing && <small>Only the scorer can start a new game. Open the game and tap Take over scoring.</small>}
           </button>
-          <button type="button" className="button big" disabled>
-            Past Games
-            <small>Coming soon</small>
-          </button>
+          {game && scoring && (
+            <button type="button" className="button big" onClick={() => setConfirming('end')}>
+              End game
+              <small>Final totals, then it moves to Past Games</small>
+            </button>
+          )}
+          <div className="start-row">
+            <button type="button" className="button big" onClick={onPastGames}>
+              Past Games
+            </button>
+            <button type="button" className="button big" onClick={onRoster}>
+              Roster
+            </button>
+          </div>
           {game && scoring && (
             <button type="button" className="button link discard-button" onClick={() => setConfirming('discard')}>
               Discard game
@@ -97,12 +112,24 @@ export function StartScreen(props: Props) {
       {confirming === 'new' && (
         <ConfirmDialog
           title="Start a new game?"
-          message="A game is in progress. Starting a new game ends it for every phone in the group (it’s kept for Past Games)."
+          message="A game is in progress. Starting a new game ends it for every phone in the group (it’s kept for Past Games). To see final totals first, tap End game instead."
           confirmLabel="Start new game"
           onCancel={() => setConfirming(null)}
           onConfirm={() => {
             setConfirming(null)
             onNewGame()
+          }}
+        />
+      )}
+      {confirming === 'end' && (
+        <ConfirmDialog
+          title="End this game?"
+          message={`The game (${about}) ends for every phone in the group and moves to Past Games. You’ll see the final totals next.`}
+          confirmLabel="End game"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            setConfirming(null)
+            onEndGame()
           }}
         />
       )}

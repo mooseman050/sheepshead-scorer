@@ -2,22 +2,23 @@
 //
 // The file looks like:
 //   { "app": "sheepshead-scorer", "backupVersion": 1, "savedAt": "2026-12-04T21:30:00.000Z",
-//     "data": { "currentGame": …, "lastPlayers": …, "pastGames": [ … ] } }
+//     "data": { "currentGame": …, "lastPlayers": …, "pastGames": [ … ], "roster": [ … ] } }
 //
 // Since Phase 6b-1 the data is the group's (from the shared database), and an
 // import adds to the group instead of replacing anything (see planImport in
 // group/actions.ts). The file format didn't change, so old phone-only backups
 // still import.
 //
-// When the format changes (e.g. the roster arrives in Phase 6c), raise
+// Version 2 (Phase 6c) added the roster. When the format changes again, raise
 // BACKUP_VERSION and add a step to UPGRADES that turns the old "data" into the
 // new one. Older backups then still import.
 import { gameStatus } from './engine'
 import { formatDate } from './format'
-import { type AllData, isGame, isGameList, isPlayerList } from './storage'
+import { type AllData, isGame, isGameList, isPlayerList, isProfileList } from './storage'
 
 export const BACKUP_APP = 'sheepshead-scorer'
-export const BACKUP_VERSION = 1
+/** 2 (Phase 6c): adds the roster of player profiles. */
+export const BACKUP_VERSION = 2
 
 export interface BackupFile {
   app: typeof BACKUP_APP
@@ -29,9 +30,12 @@ export interface BackupFile {
 
 /**
  * Upgrade steps: UPGRADES[n] turns version n data into version n + 1 data.
- * Empty for now, because version 1 is the first.
  */
-const UPGRADES: Record<number, (data: Record<string, unknown>) => Record<string, unknown>> = {}
+const UPGRADES: Record<number, (data: Record<string, unknown>) => Record<string, unknown>> = {
+  // Version 1 had no roster: an empty one. Its games' players are linked to
+  // profiles (matched by name) after the import, like any game from before profiles.
+  1: (data) => ({ ...data, roster: [] }),
+}
 
 /** Makes a backup of the given data (all of a group's games). */
 export function createBackup(now: Date, data: AllData): BackupFile {
@@ -82,10 +86,12 @@ export function parseBackup(text: string): ParseResult {
   const currentGame = data.currentGame ?? null
   const lastPlayers = data.lastPlayers ?? null
   const pastGames = data.pastGames ?? []
+  const roster = data.roster ?? []
   if (
     (currentGame !== null && !isGame(currentGame)) ||
     (lastPlayers !== null && !isPlayerList(lastPlayers)) ||
-    !isGameList(pastGames)
+    !isGameList(pastGames) ||
+    !isProfileList(roster)
   ) {
     return { ok: false, error: DAMAGED }
   }
@@ -96,7 +102,7 @@ export function parseBackup(text: string): ParseResult {
       app: BACKUP_APP,
       backupVersion: BACKUP_VERSION,
       savedAt: file.savedAt,
-      data: { currentGame, lastPlayers, pastGames },
+      data: { currentGame, lastPlayers, pastGames, roster },
     },
   }
 }
@@ -122,5 +128,7 @@ export function describeBackup(backup: BackupFile): string {
     parts.push('No game in progress')
   }
   if (pastGames.length > 0) parts.push(`${pastGames.length} past game${pastGames.length === 1 ? '' : 's'}`)
+  const roster = backup.data.roster?.length ?? 0
+  if (roster > 0) parts.push(`${roster} player profile${roster === 1 ? '' : 's'}`)
   return `${parts.join(', ')}. Backup saved ${formatDate(localISODate(backup.savedAt))}.`
 }

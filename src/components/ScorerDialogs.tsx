@@ -1,57 +1,57 @@
-// Boxes for the scorer role (SPEC 5.14): the name question, short notices,
+// Boxes for the scorer role (SPEC 5.14): who's scoring on this phone, short notices,
 // changes that couldn't be saved, and the "Viewing · Mike is scoring" banner.
-import { useState } from 'react'
-import { cleanScorerName, NEED_CONNECTION, SCORER_NAME_MAX, type Scorer } from '../group/scorer'
+import { pickableProfiles, type Profile } from '../engine'
+import { NEED_CONNECTION, type Scorer } from '../group/scorer'
+import { NewProfileButton, ProfileGrid } from './ProfilePicker'
 import type { LostChanges } from '../group/unsaved'
 
-/** "Who's scoring on this phone?" — asked the first time this phone scores or takes over. */
-export function ScorerNameDialog({
-  initial = '',
-  onSave,
+/**
+ * "Who's scoring on this phone?" — a pick from the roster (SPEC 5.14, 5.11),
+ * asked the first time this phone scores or takes over. "+ New player" adds
+ * someone to the roster on the spot.
+ */
+export function ScorerPickerDialog({
+  roster,
+  current = null,
+  onPick,
+  onCreate,
   onCancel,
 }: {
-  initial?: string
-  onSave: (name: string) => void
+  roster: Profile[]
+  /** The profile chosen before, if any. */
+  current?: string | null
+  onPick: (profileId: string) => void
+  /** Saves a new profile to the roster (then it's picked). */
+  onCreate: (profile: Profile) => void
   onCancel: () => void
 }) {
-  const [name, setName] = useState(initial)
-  const clean = cleanScorerName(name)
   return (
     <div className="overlay" onClick={onCancel}>
-      <form
-        className="dialog"
+      <div
+        className="dialog scorer-picker"
         role="dialog"
         aria-modal="true"
         aria-labelledby="scorer-name-title"
         onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (clean) onSave(clean)
-        }}
       >
         <h2 id="scorer-name-title">Who’s scoring on this phone?</h2>
-        <label className="field">
-          <span className="visually-hidden">Your name</span>
-          <input
-            value={name}
-            maxLength={SCORER_NAME_MAX}
-            placeholder="Your name"
-            autoFocus
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
+        <ProfileGrid profiles={pickableProfiles(roster)} picked={current ? [current] : []} onTap={(p) => onPick(p.id)} />
+        <NewProfileButton
+          roster={roster}
+          onCreate={(profile) => {
+            onCreate(profile)
+            onPick(profile.id)
+          }}
+        />
         <p className="muted small-print">
-          Other phones will see “{clean || 'Mike'} is scoring”. This phone remembers it; change it in Group settings.
+          Other phones will see “Mike is scoring”. This phone remembers it; change it in Group settings.
         </p>
         <div className="form-buttons">
           <button type="button" className="button" onClick={onCancel}>
             Cancel
           </button>
-          <button type="submit" className="button primary" disabled={!clean}>
-            Save
-          </button>
         </div>
-      </form>
+      </div>
     </div>
   )
 }

@@ -118,6 +118,13 @@ export function GroupApp({ backend, membership, onLeave }: GroupAppProps) {
       startGame: session.startGame,
       takeOver: session.takeOver,
       setScorerName: session.setScorerName,
+      setScorerProfile: session.setScorerProfile,
+      endGame: session.endGame,
+      saveProfile: session.saveProfile,
+      deleteProfile: session.deleteProfile,
+      listPastGames: session.listPastGames,
+      deletePastGame: session.deletePastGame,
+      dismissNote: session.dismissNote,
       dismissLost: session.dismissLost,
       discardGame: session.discardGame,
       rename: session.rename,
@@ -145,6 +152,9 @@ export function GroupApp({ backend, membership, onLeave }: GroupAppProps) {
         scorerName={snap.scorerName}
         lost={snap.lost}
         presence={snap.presence}
+        roster={snap.roster ?? []}
+        scorerProfileId={snap.scorerProfileId}
+        notes={snap.notes}
       />
     </>
   )

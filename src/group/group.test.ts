@@ -17,7 +17,7 @@ import { newScorer } from './scorer'
 import type { GroupBackend, GroupInfo, GroupState, SyncStatus } from './types'
 
 const ID = 'K7QM3XWP9TRB'
-const EMPTY_STATE: GroupState = { game: null, lastPlayers: null, scorer: null, rev: 0 }
+const EMPTY_STATE: GroupState = { game: null, lastPlayers: null, scorer: null, rev: 0, updatedAt: null }
 
 /** The next version number for a change (one more than the database has). */
 function next(backend: GroupBackend, id = ID): number {

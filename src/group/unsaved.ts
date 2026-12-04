@@ -15,6 +15,8 @@ export interface Outbox {
   base: Game | null
   /** The game with this phone's latest changes. */
   mine: Game
+  /** True once this phone ended the game (End game or auto-end, SPEC 5.1). */
+  ended?: boolean
 }
 
 /** Changes the database refused (normally because someone else took over scoring). */
@@ -82,6 +84,8 @@ export function reconcile(
 ): { clear: boolean; lost: LostChanges | null } {
   if (!outbox || !myId) return { clear: false, lost: null }
   if (server.game && stableStringify(server.game) === stableStringify(outbox.mine)) return { clear: true, lost: null }
+  // This phone ended the game and the database has no game from that night: the end went through.
+  if (outbox.ended && !sameNight(outbox.mine, server.game)) return { clear: true, lost: null }
   const items = unsavedItems(outbox.mine, outbox.base, server.game)
   const takenBy = isMe(server.scorer, myId) ? null : (server.scorer?.name ?? 'Someone else')
   return { clear: true, lost: items.length > 0 ? { takenBy, items } : null }

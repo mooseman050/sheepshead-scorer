@@ -1,7 +1,7 @@
 // Decisions about the group's games that aren't scoring rules: which game is
 // kept when a new one starts, and what a backup import adds (SPEC 5.1, 5.9).
 // Plain functions, no database, so they're easy to test.
-import type { Game } from '../engine'
+import { freeNickname, type Game, type Profile } from '../engine'
 import type { AllData } from '../storage'
 import type { GroupState, ImportPlan, PastGame } from './types'
 
@@ -24,7 +24,7 @@ export function stableStringify(value: unknown): string {
 }
 
 /** A short "fingerprint" of a text (the cyrb53 hash): equal texts always give equal fingerprints. */
-function hash(text: string): string {
+export function hash(text: string): string {
   let h1 = 0xdeadbeef
   let h2 = 0x41c6ce57
   for (let i = 0; i < text.length; i++) {
@@ -68,10 +68,26 @@ export function gameToKeep(current: Game | null): PastGame | null {
  * - the last players are only filled in if the group has none.
  * Importing the same backup a second time adds nothing.
  */
-export function planImport(data: AllData, state: GroupState, existing: PastGame[]): ImportPlan {
-  const known = new Set(existing.map((p) => p.id))
+export function planImport(
+  data: AllData,
+  state: GroupState,
+  existing: PastGame[],
+  roster: Profile[] = [],
+): ImportPlan {
+  // A past game is known by its ID, and by its contents (a game converted to
+  // profiles keeps its old ID, but a backup made since has the new contents).
+  const known = new Set([...existing.map((p) => p.id), ...existing.map((p) => pastGameId(p.game))])
   if (state.game) known.add(pastGameId(state.game))
   const plan: ImportPlan = { setGame: null, setLastPlayers: null, addPast: [], currentToPast: false, alreadyThere: 0 }
+
+  // Roster profiles the group doesn't have yet. A clashing nickname gets a number (ST → ST2).
+  const all = [...roster]
+  for (const profile of data.roster ?? []) {
+    if (all.some((p) => p.id === profile.id)) continue
+    const added = { ...profile, nickname: freeNickname(profile.nickname, all) }
+    all.push(added)
+    ;(plan.addProfiles ??= []).push(added)
+  }
 
   const addPast = (game: Game) => {
     const id = pastGameId(game)
@@ -99,7 +115,7 @@ export function planImport(data: AllData, state: GroupState, existing: PastGame[
 
 /** True if the import would add nothing at all. */
 export function isEmptyImport(plan: ImportPlan): boolean {
-  return !plan.setGame && !plan.setLastPlayers && plan.addPast.length === 0
+  return !plan.setGame && !plan.setLastPlayers && plan.addPast.length === 0 && !plan.addProfiles?.length
 }
 
 const games = (n: number) => `${n} past game${n === 1 ? '' : 's'}`
@@ -118,6 +134,8 @@ export function describeImportPlan(plan: ImportPlan, groupName: string): string 
   const parts: string[] = []
   if (plan.setGame) parts.push('the game in progress')
   if (plan.addPast.length > 0) parts.push(games(plan.addPast.length))
+  const profiles = plan.addProfiles?.length ?? 0
+  if (profiles > 0) parts.push(`${profiles} player profile${profiles === 1 ? '' : 's'}`)
   if (parts.length === 0) parts.push('the players from the last game')
   const note = plan.currentToPast
     ? ` The backup’s game in progress goes to past games, because “${groupName}” already has a game in progress.`
@@ -126,10 +144,11 @@ export function describeImportPlan(plan: ImportPlan, groupName: string): string 
 }
 
 /** The group's data in the shape of a backup file (SPEC 5.9). */
-export function groupBackupData(state: GroupState, past: PastGame[]): AllData {
+export function groupBackupData(state: GroupState, past: PastGame[], roster: Profile[] = []): AllData {
   return {
     currentGame: state.game,
     lastPlayers: state.lastPlayers,
     pastGames: past.map((p) => p.game).sort((a, b) => a.date.localeCompare(b.date)),
+    roster: [...roster].sort((a, b) => a.name.localeCompare(b.name)),
   }
 }

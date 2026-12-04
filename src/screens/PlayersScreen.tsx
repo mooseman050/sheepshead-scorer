@@ -2,13 +2,19 @@
 import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { PlayerForm } from '../components/PlayerForm'
+import { NewProfileButton, ProfileGrid } from '../components/ProfilePicker'
 import { SeatList } from '../components/SeatList'
 import {
-  addPlayerToGame,
+  addProfileToGame,
+  checkAddProfile,
   checkLeave,
-  checkNewPlayer,
+  checkNickname,
   checkPlayerEdit,
+  checkProfile,
   checkRoomForPlayer,
+  inGame,
+  pickableProfiles,
+  type Profile,
   currentTotals,
   editPlayer,
   leaveGame,
@@ -25,13 +31,17 @@ interface Props {
   game: Game
   onChange: (game: Game) => void
   onDone: () => void
+  /** The group's roster: players are added from it, and editing a player edits their profile. */
+  roster?: Profile[]
+  onSaveProfile?: (profile: Profile) => void
 }
 
-export function PlayersScreen({ game, onChange, onDone }: Props) {
+export function PlayersScreen({ game, onChange, onDone, roster = [], onSaveProfile = () => {} }: Props) {
   const [editingId, setEditingId] = useState<PlayerId | null>(null)
   const [leaving, setLeaving] = useState<Player | null>(null)
   const room = checkRoomForPlayer(game.players)
   const totals = currentTotals(game)
+  const profileOf = (id: string | undefined) => (id ? roster.find((r) => r.id === id) : undefined)
 
   return (
     <main className="screen">
@@ -67,13 +77,24 @@ export function PlayersScreen({ game, onChange, onDone }: Props) {
               )}
               {editingId === p.id && (
                 <>
+                  {profileOf(p.profileId) && (
+                    <p className="muted small-print">Changes their name everywhere, past games included.</p>
+                  )}
                   <PlayerForm
                     initialName={p.name}
                     initialNickname={p.nickname}
                     submitLabel="Save"
-                    check={(name, nick) => checkPlayerEdit(p.id, name, nick, game.players)}
+                    check={(name, nick) => {
+                      const profile = profileOf(p.profileId)
+                      const inRoster = profile ? checkProfile({ name, nickname: nick }, roster, profile.id) : { ok: true as const }
+                      return inRoster.ok ? checkPlayerEdit(p.id, name, nick, game.players) : inRoster
+                    }}
                     onSubmit={(name, nick) => {
-                      onChange(editPlayer(game, p.id, name, nick))
+                      const profile = profileOf(p.profileId)
+                      const edited = editPlayer(game, p.id, name, nick)
+                      const player = edited.players.find((x) => x.id === p.id)!
+                      if (profile) onSaveProfile({ ...profile, name: player.name, nickname: player.nickname })
+                      onChange(edited)
                       setEditingId(null)
                     }}
                     onCancel={() => setEditingId(null)}
@@ -100,14 +121,26 @@ export function PlayersScreen({ game, onChange, onDone }: Props) {
 
       <section className="card">
         <h2>Add a player</h2>
-        <p className="muted">They go in the last seat and start at 0.</p>
+        <p className="muted">Tap someone from the roster. They go in the last seat and start at 0.</p>
         {room.ok ? (
-          <PlayerForm
-            submitLabel="Add"
-            clearAfterSubmit
-            check={(name, nick) => checkNewPlayer(name, nick, game.players)}
-            onSubmit={(name, nick) => onChange(addPlayerToGame(game, name, nick))}
-          />
+          <>
+            <ProfileGrid
+              profiles={pickableProfiles(roster).filter((profile) => !inGame(game, profile.id))}
+              onTap={(profile) => onChange(addProfileToGame(game, profile))}
+              why={(profile) => {
+                const check = checkAddProfile(game, profile)
+                return check.ok ? null : 'nickname taken'
+              }}
+            />
+            <NewProfileButton
+              roster={roster}
+              extraCheck={(_name, nick) => checkNickname(nick, game.players)}
+              onCreate={(profile) => {
+                onSaveProfile(profile)
+                onChange(addProfileToGame(game, profile))
+              }}
+            />
+          </>
         ) : (
           <p className="muted">{room.reason}</p>
         )}

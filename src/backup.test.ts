@@ -8,7 +8,12 @@ const DEC_4_EVENING = new Date(2026, 11, 4, 21, 30)
 
 /** A group with a past game, a game in progress, and last players. */
 function busyData(): AllData {
-  return { currentGame: buildSampleGame(), lastPlayers: buildSampleGame().players, pastGames: [buildSampleGame()] }
+  return {
+    currentGame: buildSampleGame(),
+    lastPlayers: buildSampleGame().players,
+    pastGames: [buildSampleGame()],
+    roster: [{ id: 'p1', name: 'Commy', nickname: 'CO', venmo: 'commy-v', archived: false }],
+  }
 }
 
 const EMPTY: AllData = { currentGame: null, lastPlayers: null, pastGames: [] }
@@ -46,7 +51,7 @@ describe('import backup', () => {
 
   it('describes what’s in it', () => {
     expect(describeBackup(roundTrip(busyData()))).toBe(
-      '1 game in progress (Thu, Dec 3 · 7 players · hand 7), 1 past game. Backup saved Fri, Dec 4.',
+      '1 game in progress (Thu, Dec 3 · 7 players · hand 7), 1 past game, 1 player profile. Backup saved Fri, Dec 4.',
     )
     expect(describeBackup(roundTrip(EMPTY))).toBe('No game in progress. Backup saved Fri, Dec 4.')
   })
@@ -92,7 +97,21 @@ describe('import backup', () => {
 
   it('a missing part counts as empty', () => {
     const result = parseBackup(JSON.stringify({ app: 'sheepshead-scorer', backupVersion: 1, savedAt: DEC_4_EVENING.toISOString(), data: {} }))
-    expect(result.ok && result.backup.data).toEqual({ currentGame: null, lastPlayers: null, pastGames: [] })
+    expect(result.ok && result.backup.data).toEqual({ currentGame: null, lastPlayers: null, pastGames: [], roster: [] })
+  })
+
+  it('a version 1 backup (from before profiles) is upgraded: an empty roster', () => {
+    const v1 = { app: 'sheepshead-scorer', backupVersion: 1, savedAt: DEC_4_EVENING.toISOString(), data: { pastGames: [buildSampleGame()] } }
+    const result = parseBackup(JSON.stringify(v1))
+    expect(result.ok && result.backup.backupVersion).toBe(2)
+    expect(result.ok && result.backup.data.roster).toEqual([])
+    expect(result.ok && result.backup.data.pastGames).toHaveLength(1)
+  })
+
+  it('a damaged roster is refused', () => {
+    const bad = { ...createBackup(DEC_4_EVENING, busyData()) }
+    bad.data = { ...bad.data, roster: [{ id: 'x', name: 'No nickname' }] as never }
+    expect(parseBackup(JSON.stringify(bad))).toEqual({ ok: false, error: 'This backup file is damaged and can’t be read.' })
   })
 })
 

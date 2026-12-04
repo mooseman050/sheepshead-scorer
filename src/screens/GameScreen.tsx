@@ -45,6 +45,18 @@ interface Props {
   focusIndex?: number | null
   /** Set on a phone that isn't scoring: the screen is view-only (SPEC 5.14). */
   viewing?: ViewingProps | null
+  /** Set for a finished game from Past Games: read-only, with Back and Delete (SPEC 5.7). */
+  archived?: ArchivedProps | null
+}
+
+/** What the score view needs to show a game from Past Games. */
+export interface ArchivedProps {
+  /** E.g. "Fri, Dec 4 · 23 hands". */
+  title: string
+  /** E.g. "Ended automatically" or "Started offline". */
+  labels: string[]
+  onBack: () => void
+  onDelete: () => void
 }
 
 /** How long the full name stays up after tapping a nickname, in milliseconds. */
@@ -62,8 +74,9 @@ export function GameScreen({
   onHome,
   focusIndex = null,
   viewing = null,
+  archived = null,
 }: Props) {
-  const readOnly = viewing !== null
+  const readOnly = viewing !== null || archived !== null
   const bar = statusBar(game)
   const rows = scoreGrid(game)
   const canScore = canScoreNewHand(game)
@@ -74,7 +87,7 @@ export function GameScreen({
   const [dealerOpen, setDealerOpen] = useState(false)
   /** A hand whose details are showing (view-only phones). */
   const [detailsOf, setDetailsOf] = useState<HandEntry | null>(null)
-  const upcoming = upcomingDoublerRows(game)
+  const upcoming = archived ? [] : upcomingDoublerRows(game)
   const columns = game.players.length + 2
   const lastIndex = rows.length > 0 ? rows[rows.length - 1].index : null
 
@@ -247,7 +260,7 @@ export function GameScreen({
         </table>
         {rows.length === 0 && (
           <p className="muted grid-empty">
-            {readOnly ? 'No hands yet.' : 'No hands yet. Tap “Score next hand” to start.'}
+            {archived ? 'No hands were scored.' : readOnly ? 'No hands yet.' : 'No hands yet. Tap “Score next hand” to start.'}
           </p>
         )}
       </div>
@@ -259,6 +272,40 @@ export function GameScreen({
         </div>
       )}
 
+      {archived && (
+        <footer className="score-footer">
+          <div className="status-row">
+            <div className="status-bar">
+              <span className="status-part">{archived.title}</span>
+              {archived.labels.map((label) => (
+                <span key={label} className="past-label">
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="score-buttons">
+            <button type="button" className="button" onClick={archived.onBack}>
+              Back
+            </button>
+            <button
+              type="button"
+              className="button unit-toggle"
+              aria-label={`Showing ${unit === 'money' ? 'dollars' : 'points'}. Tap to switch.`}
+              onClick={onToggleUnit}
+            >
+              <span className={unit === 'points' ? 'on' : ''}>Points</span>
+              {' / '}
+              <span className={unit === 'money' ? 'on' : ''}>$</span>
+            </button>
+            <button type="button" className="button danger" onClick={archived.onDelete}>
+              Delete
+            </button>
+          </div>
+        </footer>
+      )}
+
+      {!archived && (
       <footer className="score-footer">
         <div className="status-row" role="status">
           <div className="status-bar">
@@ -338,6 +385,7 @@ export function GameScreen({
           )}
         </div>
       </footer>
+      )}
 
       {readOnly && detailsOf && (
         <HandDetailsDialog hand={detailsOf} players={game.players} unit={unit} onClose={() => setDetailsOf(null)} />

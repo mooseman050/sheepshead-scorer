@@ -2,7 +2,7 @@
 // to the online database. The real backend is Firebase Firestore
 // (firebaseBackend.ts); tests use a pretend one that lives in memory
 // (memoryBackend.ts). Screens never talk to the database directly.
-import type { Game, Player } from '../engine'
+import type { Game, Player, Profile } from '../engine'
 import type { Scorer } from './scorer'
 
 /** The group's own record: its name, and whether it's a Practice group. */
@@ -25,6 +25,11 @@ export interface GroupState {
    * 0 = never saved.
    */
   rev: number
+  /**
+   * The database's clock when this record last changed (milliseconds since
+   * 1970), or null/missing if unknown. Used for auto-end (SPEC 5.1).
+   */
+  updatedAt?: number | null
 }
 
 /** When the scorer's phone was last seen online (SPEC 5.14). */
@@ -35,10 +40,21 @@ export interface Presence {
   lastSeen: number
 }
 
+/**
+ * How a game got to Past Games: ended with End game, ended automatically
+ * after 24 hours, replaced by a new game, imported from a backup, or started
+ * offline while another phone started a different game (SPEC 5.7).
+ */
+export type PastSource = 'ended' | 'auto-ended' | 'replaced' | 'imported' | 'started-offline'
+
 /** A finished (or replaced, or imported) game, with its ID in the database. */
 export interface PastGame {
   id: string
   game: Game
+  /** How it got there (missing for games saved before Phase 6c). */
+  source?: PastSource
+  /** When it was saved to Past Games (the database's clock, milliseconds), if known. */
+  savedAt?: number | null
 }
 
 /**
@@ -61,13 +77,18 @@ export interface ImportPlan {
   currentToPast: boolean
   /** Games in the backup that the group already has (skipped). */
   alreadyThere: number
+  /** Roster profiles added (ones the group doesn't have yet). */
+  addProfiles?: Profile[]
 }
 
 export interface GroupWatcher {
   info: (info: GroupInfo | null) => void
-  state: (state: GroupState, sync: SyncStatus) => void
+  /** `connected` = this phone can reach the database right now (changes may still be on their way). */
+  state: (state: GroupState, sync: SyncStatus, connected?: boolean) => void
   /** When the scorer's phone was last seen online. */
   presence?: (presence: Presence | null) => void
+  /** The roster; `synced` = straight from the database (not only the copy on the phone). */
+  roster?: (profiles: Profile[], synced: boolean) => void
   error: (error: unknown) => void
 }
 
@@ -107,6 +128,23 @@ export interface GroupBackend {
   beat(id: string, uid: string): Promise<void>
   /** Throws the game in progress away without saving it anywhere. */
   discardGame(id: string, rev: number): Promise<void>
+  /**
+   * Ends the game in progress: `past` goes to Past Games and the group has no
+   * game in progress, both together or neither. The scorer may do it any
+   * time; any other phone only when nothing changed for 24 hours (auto-end).
+   * `rev` must be the next version, as for every change.
+   */
+  endGame(id: string, past: PastGame, rev: number): Promise<void>
+  /** Adds a game straight to Past Games, without touching the game in progress (e.g. one started offline). */
+  addPastGame(id: string, past: PastGame): Promise<void>
+  /** Replaces a past game's contents, keeping its ID, source and date saved (converting to profiles). */
+  updatePastGame(id: string, pastId: string, game: Game): Promise<void>
+  /** Removes a past game from history (and stats) for everyone. */
+  deletePastGame(id: string, pastId: string): Promise<void>
+  /** Adds or changes a roster profile. */
+  saveProfile(id: string, profile: Profile): Promise<void>
+  /** Deletes a roster profile (only offered for people who never played). */
+  deleteProfile(id: string, profileId: string): Promise<void>
   renameGroup(id: string, name: string): Promise<void>
   listPastGames(id: string): Promise<PastGame[]>
   /** `scorer` = this phone, which becomes the scorer if the import sets the game in progress. */

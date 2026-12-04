@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Security rules for the shared database (SPEC 5.13). Publish them in the
+// Security rules for the shared database (SPEC 5.13, 5.14, 5.1, 5.11). Publish them in the
 // Firebase console: Firestore Database → Rules → paste this whole file → Publish.
 // See FIREBASE.md for the plain-English version.
 service cloud.firestore {
@@ -49,6 +49,13 @@ service cloud.firestore {
     function iAmScorer() {
       return resource.data.get('scorer', null) != null
         && resource.data.scorer.uid == request.auth.uid;
+    }
+
+    // Auto-end (SPEC 5.1): the game in progress hasn't changed for 24 hours,
+    // by the database's own clock (no phone's clock counts).
+    function staleGame() {
+      return resource.data.get('updatedAt', null) is timestamp
+        && request.time >= resource.data.updatedAt + duration.value(24, 'h');
     }
 
     // After this change (including others in the same transaction), the game's scorer is this phone.
@@ -114,6 +121,11 @@ service cloud.firestore {
             || (iAmScorer() && iAmNewScorer())
             // 3. No game in progress: any phone can start one, and becomes its scorer.
             || (oldGame() == null && (newGame() == null || iAmNewScorer()))
+            // 4. Auto-end (SPEC 5.1): a game with no activity for 24 hours can be
+            //    ended by ANY phone in the group (e.g. the scorer's phone died).
+            //    It may only clear the game: the scorer and last players stay as they are.
+            || (oldGame() != null && newGame() == null && staleGame()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['game', 'rev', 'updatedAt']))
           );
 
         allow delete: if false;
@@ -133,13 +145,33 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Finished, replaced and imported games.
+      // Past Games (SPEC 5.7): ended, auto-ended, replaced, imported and
+      // started-offline games. Any phone in the group can add one (End game,
+      // auto-end, imports, a game started offline), update one (converting
+      // its players to profiles) and delete one (with a confirmation in the app).
       match /pastGames/{pastId} {
         allow read: if signedIn() && groupExists(groupId);
         allow create, update: if signedIn() && groupExists(groupId)
           && request.resource.data.keys().hasOnly(['game', 'savedAt', 'source'])
           && request.resource.data.game is map;
-        // Deleting a past game (with confirmation) comes in Phase 6c.
+        allow delete: if signedIn() && groupExists(groupId);
+      }
+
+      // The roster of player profiles (SPEC 5.11). Any phone in the group can
+      // add and edit profiles. Deleting is for people who never played (the
+      // app only offers it then); everyone else is archived instead.
+      match /roster/{profileId} {
+        allow read: if signedIn() && groupExists(groupId);
+        allow create, update: if signedIn() && groupExists(groupId)
+          && profileId.size() > 0 && profileId.size() <= 64
+          && request.resource.data.keys().hasOnly(['name', 'nickname', 'venmo', 'archived', 'updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 24
+          && request.resource.data.nickname is string
+          && request.resource.data.nickname.size() > 0 && request.resource.data.nickname.size() <= 4
+          && request.resource.data.venmo is string && request.resource.data.venmo.size() <= 30
+          && request.resource.data.archived is bool
+          && request.resource.data.updatedAt == request.time;
         allow delete: if signedIn() && groupExists(groupId);
       }
     }

@@ -11,15 +11,32 @@
 //   Back online, the queue is sent in order, each change checked by the rules
 //   against what the database has by then, and the phone gets the database's copy.
 // - Taking over is a transaction: it fails when offline.
-import type { Game } from '../engine'
+import type { Game, Profile } from '../engine'
 import { refused, scorerChanged, stateWriteAllowed, unavailable, type Scorer } from './scorer'
-import type { GroupBackend, GroupInfo, GroupState, GroupWatcher, ImportPlan, PastGame, Presence, SyncStatus } from './types'
+import type {
+  GroupBackend,
+  GroupInfo,
+  GroupState,
+  GroupWatcher,
+  ImportPlan,
+  PastGame,
+  PastSource,
+  Presence,
+  SyncStatus,
+} from './types'
+
+interface StoredPast {
+  game: Game
+  source?: PastSource
+  savedAt: number
+}
 
 interface StoredGroup {
   info: GroupInfo
   state: GroupState
   presence: Presence | null
-  past: Map<string, Game>
+  past: Map<string, StoredPast>
+  roster: Map<string, Profile>
 }
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -28,6 +45,7 @@ const copyGroup = (g: StoredGroup): StoredGroup => ({
   state: copy(g.state),
   presence: copy(g.presence),
   past: new Map([...g.past].map(([k, v]) => [k, copy(v)])),
+  roster: new Map([...g.roster].map(([k, v]) => [k, copy(v)])),
 })
 
 /** One change to a group. `check` = apply the rules (the database does; a phone's own offline copy doesn't). */
@@ -97,8 +115,9 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
   function send(w: GroupWatcher, g: StoredGroup | undefined, sync: SyncStatus) {
     w.info(g ? copy(g.info) : null)
     if (g) {
-      w.state(copy(g.state), sync)
+      w.state(copy(g.state), sync, sync === 'synced')
       w.presence?.(copy(g.presence))
+      w.roster?.([...g.roster.values()].map(copy), sync === 'synced')
     }
   }
 
@@ -136,8 +155,12 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
 
   /** Changes the game in progress, checked by the scorer rules. */
   function changeState(g: StoredGroup, next: GroupState, check: boolean) {
-    if (check && !stateWriteAllowed(g.state, next, uid)) throw refused()
-    g.state = copy(next)
+    if (check && !stateWriteAllowed(g.state, next, uid, now())) throw refused()
+    g.state = { ...copy(next), updatedAt: now() }
+  }
+
+  function putPast(g: StoredGroup, past: PastGame, source?: PastSource) {
+    g.past.set(past.id, { game: copy(past.game), source: source ?? past.source, savedAt: now() })
   }
 
   function setPresence(g: StoredGroup, check: boolean) {
@@ -195,9 +218,10 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
       if (groups.has(id)) throw new Error('That group already exists')
       groups.set(id, {
         info: copy(info),
-        state: { game: null, lastPlayers: null, scorer: null, rev: 0 },
+        state: { game: null, lastPlayers: null, scorer: null, rev: 0, updatedAt: null },
         presence: null,
         past: new Map(),
+        roster: new Map(),
       })
     },
 
@@ -223,7 +247,7 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
       // Both changes happen together, or neither does.
       return write(id, (g, check) => {
         changeState(g, { game: fresh, lastPlayers: fresh.players, scorer, rev }, check)
-        if (keep) g.past.set(keep.id, copy(keep.game))
+        if (keep) putPast(g, keep, 'replaced')
       })
     },
 
@@ -245,6 +269,37 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
       return write(id, (g, check) => changeState(g, { ...g.state, game: null, rev }, check))
     },
 
+    endGame(id, past, rev) {
+      // Both changes happen together, or neither does.
+      return write(id, (g, check) => {
+        changeState(g, { ...g.state, game: null, rev }, check)
+        putPast(g, past)
+      })
+    },
+
+    addPastGame(id, past) {
+      return write(id, (g) => putPast(g, past))
+    },
+
+    updatePastGame(id, pastId, game) {
+      return write(id, (g) => {
+        const old = g.past.get(pastId)
+        if (old) g.past.set(pastId, { ...old, game: copy(game) })
+      })
+    },
+
+    deletePastGame(id, pastId) {
+      return write(id, (g) => void g.past.delete(pastId))
+    },
+
+    saveProfile(id, profile) {
+      return write(id, (g) => void g.roster.set(profile.id, copy(profile)))
+    },
+
+    deleteProfile(id, profileId) {
+      return write(id, (g) => void g.roster.delete(profileId))
+    },
+
     renameGroup(id, name) {
       return write(id, (g) => {
         g.info = { ...g.info, name }
@@ -252,7 +307,12 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
     },
 
     async listPastGames(id) {
-      return [...(view(id) ?? group(id)).past].map(([pastId, game]) => ({ id: pastId, game: copy(game) }))
+      return [...(view(id) ?? group(id)).past].map(([pastId, p]) => ({
+        id: pastId,
+        game: copy(p.game),
+        source: p.source,
+        savedAt: p.savedAt,
+      }))
     },
 
     applyImport(id, plan: ImportPlan, scorer, rev) {
@@ -262,7 +322,8 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
         } else if (plan.setLastPlayers) {
           changeState(g, { ...g.state, lastPlayers: plan.setLastPlayers, rev }, check)
         }
-        for (const p of plan.addPast) g.past.set(p.id, copy(p.game))
+        for (const p of plan.addPast) putPast(g, p, 'imported')
+        for (const profile of plan.addProfiles ?? []) g.roster.set(profile.id, copy(profile))
       })
     },
   }
