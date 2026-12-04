@@ -1,7 +1,8 @@
 // The real shared database: Firebase Firestore (SPEC 2, 4).
 //
 // Where things are kept in the database:
-//   groups/{groupId}                     name, practice (yes/no), createdAt
+//   groups/{groupId}                     name, practice (yes/no), createdAt,
+//                                        bumpCelebration (the group's on/off switch)
 //   groups/{groupId}/state/current       game (the game in progress, or null),
 //                                        scorer (who's scoring it: phone ID,
 //                                        name, since, lastActive),
@@ -11,7 +12,7 @@
 //                                        in about every 30 seconds while online
 //   groups/{groupId}/pastGames/{id}      game, savedAt, source (ended, auto-ended,
 //                                        replaced, imported, started-offline)
-//   groups/{groupId}/roster/{profileId}  name, nickname, venmo, archived, updatedAt
+//   groups/{groupId}/roster/{profileId}  name, nickname, venmo, archived, guest, updatedAt
 //   groups/{groupId}/celebrations/{id}   the bump celebration list (SPEC 5.8):
 //                                        kind 'phrase' (text) or 'clip' (name,
 //                                        audio as base64 text, durationMs),
@@ -38,7 +39,8 @@ import {
   type DocumentSnapshot,
   type Firestore,
   getDoc,
-  getDocs,
+  getDocsFromCache,
+  getDocsFromServer,
   initializeFirestore,
   onSnapshot,
   persistentLocalCache,
@@ -71,13 +73,19 @@ const FIREBASE_CONFIG = {
 
 /** How long to wait for the internet when creating a group, before giving up. */
 const CREATE_TIMEOUT_MS = 15_000
+/** How long to wait for the past games list from the database before showing the copy on the phone. */
+const LIST_TIMEOUT_MS = 5_000
 /** How long to wait for the database to confirm a take-over, before saying there's no connection. */
 const TAKE_OVER_TIMEOUT_MS = 10_000
 
 function toInfo(snap: DocumentSnapshot): GroupInfo | null {
   if (!snap.exists()) return null
   const data = snap.data()
-  return { name: typeof data.name === 'string' ? data.name : 'Group', practice: data.practice === true }
+  return {
+    name: typeof data.name === 'string' ? data.name : 'Group',
+    practice: data.practice === true,
+    bumpCelebration: data.bumpCelebration !== false,
+  }
 }
 
 /** A database time as milliseconds (a change still on its way: an estimate), or null. */
@@ -170,6 +178,10 @@ export function createFirebaseBackend(): GroupBackend {
     const { id: _id, ...fields } = cleanItem(item)
     return { ...fields, updatedAt: serverTimestamp() }
   }
+  const profileDoc = (profile: Profile) => {
+    const { name, nickname, venmo, archived } = profile
+    return { name, nickname, venmo, archived, guest: profile.guest === true, updatedAt: serverTimestamp() }
+  }
   const pastDoc = (past: PastGame, source?: PastSource) => ({
     game: past.game,
     savedAt: serverTimestamp(),
@@ -229,7 +241,10 @@ export function createFirebaseBackend(): GroupBackend {
                   const profiles: Profile[] = []
                   snap.forEach((d) => {
                     const p = { id: d.id, ...d.data() }
-                    if (isProfile(p)) profiles.push({ id: p.id, name: p.name, nickname: p.nickname, venmo: p.venmo, archived: p.archived })
+                    if (!isProfile(p)) return
+                    const profile: Profile = { id: p.id, name: p.name, nickname: p.nickname, venmo: p.venmo, archived: p.archived }
+                    if (p.guest) profile.guest = true
+                    profiles.push(profile)
                   })
                   roster(profiles, !snap.metadata.fromCache)
                 },
@@ -333,8 +348,7 @@ export function createFirebaseBackend(): GroupBackend {
     },
 
     saveProfile(id, profile) {
-      const { name, nickname, venmo, archived } = profile
-      return setDoc(profileRef(id, profile.id), { name, nickname, venmo, archived, updatedAt: serverTimestamp() })
+      return setDoc(profileRef(id, profile.id), profileDoc(profile))
     },
 
     deleteProfile(id, profileId) {
@@ -353,9 +367,16 @@ export function createFirebaseBackend(): GroupBackend {
       return updateDoc(groupRef(id), { name })
     },
 
+    setBumpCelebration(id, on) {
+      return updateDoc(groupRef(id), { bumpCelebration: on })
+    },
+
     async listPastGames(id) {
       await backend.signIn()
-      const snaps = await getDocs(collection(firebase().db, 'groups', id, 'pastGames'))
+      // Straight from the database, or (no answer within a few seconds, or
+      // offline) the copy on this phone, so the list never hangs on "Loading…".
+      const ref = collection(firebase().db, 'groups', id, 'pastGames')
+      const snaps = await withTimeout(getDocsFromServer(ref), LIST_TIMEOUT_MS, 'offline').catch(() => getDocsFromCache(ref))
       const past: PastGame[] = []
       snaps.forEach((snap) => {
         const data = snap.data({ serverTimestamps: 'estimate' })
@@ -372,8 +393,7 @@ export function createFirebaseBackend(): GroupBackend {
         batch.set(pastRef(id, p.id), pastDoc(p, 'imported'))
       }
       for (const profile of plan.addProfiles ?? []) {
-        const { name, nickname, venmo, archived } = profile
-        batch.set(profileRef(id, profile.id), { name, nickname, venmo, archived, updatedAt: serverTimestamp() })
+        batch.set(profileRef(id, profile.id), profileDoc(profile))
       }
       for (const item of plan.addCelebrations ?? []) {
         batch.set(celebrationRef(id, item.id), celebrationDoc(item))

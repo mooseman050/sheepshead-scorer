@@ -1,18 +1,35 @@
 // Boxes for the scorer role (SPEC 5.14): who's scoring on this phone, short notices,
 // changes that couldn't be saved, and the "Viewing · Mike is scoring" banner.
+import { useState } from 'react'
 import { pickableProfiles, type Profile } from '../engine'
 import { NEED_CONNECTION, type Scorer } from '../group/scorer'
 import { NewProfileButton, ProfileGrid } from './ProfilePicker'
 import type { LostChanges } from '../group/unsaved'
 
 /**
+ * Who to offer first in "Who's scoring on this phone?": the game's players
+ * (with a profile), in seat order. Empty = no game: the whole roster.
+ */
+export function scorerFirstChoices(roster: Profile[], profileIds: (string | undefined)[]): Profile[] {
+  const byId = new Map(roster.map((p) => [p.id, p]))
+  const found: Profile[] = []
+  for (const id of profileIds) {
+    const profile = id ? byId.get(id) : undefined
+    if (profile && !found.includes(profile)) found.push(profile)
+  }
+  return found
+}
+
+/**
  * "Who's scoring on this phone?" — a pick from the roster (SPEC 5.14, 5.11),
- * asked the first time this phone scores or takes over. "+ New player" adds
- * someone to the roster on the spot.
+ * asked the first time this phone scores or takes over. The current game's
+ * players come first, with "Other players…" for the whole roster.
+ * "+ New player" adds someone to the roster on the spot.
  */
 export function ScorerPickerDialog({
   roster,
   current = null,
+  first = [],
   onPick,
   onCreate,
   onCancel,
@@ -20,11 +37,15 @@ export function ScorerPickerDialog({
   roster: Profile[]
   /** The profile chosen before, if any. */
   current?: string | null
+  /** Profile IDs of the game's players, offered first (SPEC 5.14). */
+  first?: (string | undefined)[]
   onPick: (profileId: string) => void
   /** Saves a new profile to the roster (then it's picked). */
   onCreate: (profile: Profile) => void
   onCancel: () => void
 }) {
+  const firstChoices = scorerFirstChoices(roster, first)
+  const [showAll, setShowAll] = useState(firstChoices.length === 0)
   return (
     <div className="overlay" onClick={onCancel}>
       <div
@@ -35,14 +56,33 @@ export function ScorerPickerDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="scorer-name-title">Who’s scoring on this phone?</h2>
-        <ProfileGrid profiles={pickableProfiles(roster)} picked={current ? [current] : []} onTap={(p) => onPick(p.id)} />
-        <NewProfileButton
-          roster={roster}
-          onCreate={(profile) => {
-            onCreate(profile)
-            onPick(profile.id)
-          }}
-        />
+        {firstChoices.length > 0 && (
+          <>
+            {!showAll && <p className="muted small-print">Players in this game:</p>}
+            <ProfileGrid profiles={firstChoices} picked={current ? [current] : []} onTap={(p) => onPick(p.id)} />
+          </>
+        )}
+        {!showAll ? (
+          <button type="button" className="button link other-players" onClick={() => setShowAll(true)}>
+            Other players…
+          </button>
+        ) : (
+          <>
+            {firstChoices.length > 0 && <p className="muted small-print">Everyone else in the roster:</p>}
+            <ProfileGrid
+              profiles={pickableProfiles(roster).filter((p) => !firstChoices.includes(p))}
+              picked={current ? [current] : []}
+              onTap={(p) => onPick(p.id)}
+            />
+            <NewProfileButton
+              roster={roster}
+              onCreate={(profile) => {
+                onCreate(profile)
+                onPick(profile.id)
+              }}
+            />
+          </>
+        )}
         <p className="muted small-print">
           Other phones will see “Mike is scoring”. This phone remembers it; change it in Group settings.
         </p>

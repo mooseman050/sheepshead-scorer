@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CODE_ALPHABET,
   formatCode,
+  formatCodeInput,
   inviteLink,
   isGroupId,
   joinIdFromHash,
@@ -62,5 +63,42 @@ describe('invite links and typed codes', () => {
     expect(joinIdFromHash('#join=K7QM3XWP9TRB')).toBe('K7QM3XWP9TRB')
     expect(joinIdFromHash('')).toBeNull()
     expect(joinIdFromHash('#other')).toBeNull()
+  })
+})
+
+describe('join code box formatting (SPEC 5.13)', () => {
+  /** Types `code` one character at a time, like a person would. */
+  const typeIn = (code: string) => [...code].reduce((box, ch) => formatCodeInput(box + ch, box), '')
+
+  it('capitals and dashes while typing: K7QM-3XWP-9TRB', () => {
+    expect(typeIn('k7qm3xwp9trb')).toBe('K7QM-3XWP-9TRB')
+  })
+
+  it('the dash shows as soon as the 4th and 8th characters are typed', () => {
+    expect(typeIn('k7qm')).toBe('K7QM-')
+    expect(typeIn('k7qm3xwp')).toBe('K7QM-3XWP-')
+    expect(typeIn('k7q')).toBe('K7Q')
+  })
+
+  it('Backspace over a dash works (the dash isn’t put straight back)', () => {
+    expect(formatCodeInput('K7QM', 'K7QM-')).toBe('K7QM')
+    expect(formatCodeInput('K7Q', 'K7QM')).toBe('K7Q')
+    expect(formatCodeInput('K7QM-3XW', 'K7QM-3XWP')).toBe('K7QM-3XW')
+  })
+
+  it('a pasted code without dashes (or with spaces) is tidied, and still works', () => {
+    expect(formatCodeInput('k7qm3xwp9trb')).toBe('K7QM-3XWP-9TRB')
+    expect(formatCodeInput('K7QM 3XWP 9TRB')).toBe('K7QM-3XWP-9TRB')
+    expect(parseInvite(formatCodeInput('k7qm3xwp9trb'))).toBe('K7QM3XWP9TRB')
+  })
+
+  it('a pasted invite link is left exactly as it is', () => {
+    const link = 'https://mooseman050.github.io/sheepshead-scorer/#join=K7QM3XWP9TRB'
+    expect(formatCodeInput(link)).toBe(link)
+    expect(formatCodeInput(`Join us! ${link}`)).toBe(`Join us! ${link}`)
+  })
+
+  it('more than 12 characters is left alone (not a code)', () => {
+    expect(formatCodeInput('K7QM3XWP9TRBX')).toBe('K7QM3XWP9TRBX')
   })
 })

@@ -66,3 +66,24 @@ export function inviteLink(id: string, appAddress: string): string {
 
 export const BAD_CODE_MESSAGE =
   'That doesn’t look like an invite. Paste the whole link, or type the 12-character code (like K7QM-3XWP-9TRB).'
+
+/**
+ * Tidies the join box while someone types or pastes (SPEC 5.13): letters
+ * become capitals and a dash goes in after the 4th and 8th characters, e.g.
+ * "k7qm3xwp9trb" → "K7QM-3XWP-9TRB". The dash appears as soon as the 4th
+ * (or 8th) character is typed; deleting doesn't put it back, so Backspace
+ * works normally. Anything that isn't just a code (an invite link, or a text
+ * with the link in it) is left exactly as pasted.
+ * `previous` = what the box held before this change.
+ */
+export function formatCodeInput(text: string, previous = ''): string {
+  if (/[^A-Za-z0-9\s-]/.test(text)) return text // a link or other text
+  const chars = text.toUpperCase().replace(/[\s-]/g, '')
+  if (chars.length > CODE_LENGTH) return text
+  const before = previous.toUpperCase().replace(/[^A-Z0-9]/g, '').length
+  const groups = chars.match(/.{1,4}/g) ?? []
+  let out = groups.join('-')
+  const typing = chars.length > before
+  if (typing && chars.length < CODE_LENGTH && chars.length % 4 === 0 && chars.length > 0) out += '-'
+  return out
+}

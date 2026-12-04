@@ -1,6 +1,6 @@
 // First screen on a phone that isn't in a group yet: join one, or create one (SPEC 5.13).
 import { useState } from 'react'
-import { BAD_CODE_MESSAGE, makeGroupId, parseInvite } from '../group/code'
+import { BAD_CODE_MESSAGE, formatCodeInput, makeGroupId, parseInvite } from '../group/code'
 import { canPaste } from '../group/device'
 import { explainError } from '../group/errors'
 import type { GroupBackend } from '../group/types'
@@ -35,7 +35,7 @@ export function WelcomeScreen({ backend, hasOldGames, onJoin, onCreated }: Props
   async function paste() {
     try {
       const text = await navigator.clipboard.readText()
-      setInvite(text)
+      setInvite(formatCodeInput(text))
       join(text)
     } catch {
       setJoinProblem('Couldn’t paste. Press and hold in the box, then tap Paste.')
@@ -72,7 +72,8 @@ export function WelcomeScreen({ backend, hasOldGames, onJoin, onCreated }: Props
           <input
             value={invite}
             onChange={(e) => {
-              setInvite(e.target.value)
+              const next = e.target.value
+              setInvite((box) => formatCodeInput(next, box))
               setJoinProblem('')
             }}
             placeholder="K7QM-3XWP-9TRB"

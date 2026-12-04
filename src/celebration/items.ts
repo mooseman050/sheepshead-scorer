@@ -1,7 +1,6 @@
 // The bump celebration's list (SPEC 5.8): spoken phrases and recorded clips,
 // shared by the whole group. Plain functions with no screens and no database,
-// so they're easy to test: filling in names, picking one at random, the
-// "not again within a few seconds" rule, and what a valid item looks like
+// so they're easy to test: filling in names, picking one at random, and what a valid item looks like
 // (the same limits as the security rules in firestore.rules).
 
 /** A phrase the phone's built-in voice says. `{picker}` and `{partner}` become that hand's names. */
@@ -37,8 +36,6 @@ export const MAX_CLIP_MS = 10_000
  * this leaves a little room. The database allows about a million per record.
  */
 export const MAX_AUDIO_CHARS = 160_000
-/** Checking Bump again within this time doesn't celebrate again (SPEC 5.8). */
-export const COOLDOWN_MS = 5_000
 
 /** The list a group starts with (fixed IDs, so two phones starting it at once make the same items). */
 export const STARTER_PHRASES: PhraseItem[] = [
@@ -83,11 +80,6 @@ export function pickCelebration(
   }
   const r = options.random ?? Math.random()
   return choices[Math.min(choices.length - 1, Math.floor(r * choices.length))]
-}
-
-/** Checking Bump celebrates unless it already did within the last few seconds. */
-export function canCelebrate(lastAt: number | null, now: number): boolean {
-  return lastAt === null || now - lastAt >= COOLDOWN_MS || now < lastAt
 }
 
 /** The list in the order it's shown: oldest first. */

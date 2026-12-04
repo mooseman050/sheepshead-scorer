@@ -11,6 +11,11 @@ export interface GroupInfo {
   name: string
   /** Practice groups are for testing: their games never count in real history or stats. */
   practice: boolean
+  /**
+   * The group's "Bump celebration" switch (SPEC 5.8): off = no flash and no
+   * sound on any phone. Missing = on.
+   */
+  bumpCelebration?: boolean
 }
 
 /** What the group is doing now: the one game in progress, who's scoring it, and the last game's players. */
@@ -154,6 +159,8 @@ export interface GroupBackend {
   saveCelebration(id: string, item: CelebrationItem): Promise<void>
   deleteCelebration(id: string, itemId: string): Promise<void>
   renameGroup(id: string, name: string): Promise<void>
+  /** Turns the bump celebration on or off for the whole group (any phone in the group). */
+  setBumpCelebration(id: string, on: boolean): Promise<void>
   listPastGames(id: string): Promise<PastGame[]>
   /** `scorer` = this phone, which becomes the scorer if the import sets the game in progress. */
   applyImport(id: string, plan: ImportPlan, scorer: Scorer | null, rev: number): Promise<void>

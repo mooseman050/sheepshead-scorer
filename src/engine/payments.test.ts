@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { recordPayment } from './game'
 import { scoreGrid } from './grid'
 import {
+  paymentChoices,
   addToAmount, amountOwedCents, centsToDollarsText, checkPaymentForm, parseDollars, PAYMENT_STEPS_CENTS, previewPayment,
 } from './payments'
 import { buildSampleGame, SAMPLE_PLAYERS } from './sampleGame'
@@ -135,5 +136,40 @@ describe('payment amount buttons (SPEC 5.6)', () => {
     expect(checkPaymentForm('BP', 'CO', centsToDollarsText(0), game.players)).toEqual({
       ok: false, reason: 'Enter an amount more than $0',
     })
+  })
+})
+
+describe('payment form player buttons (SPEC 5.6)', () => {
+  // After SPEC 6.1: Commy $0.50, Nacho $3.25, Curran $1.00, Nicki $1.00, Steph −$1.00, OS $0.75, Big P −$5.50.
+  const game = buildSampleGame()
+  const line = (c: { player: { nickname: string }; points: number; dim: boolean }) =>
+    `${c.player.nickname} ${formatMoney(c.points)}${c.dim ? ' (gray)' : ''}`
+
+  it('“Who pays?”: everyone with their score in dollars; players ahead are grayed', () => {
+    expect(paymentChoices(game, 'from').map(line)).toEqual([
+      'CO $0.50 (gray)',
+      'NA $3.25 (gray)',
+      'CU $1.00 (gray)',
+      'NI $1.00 (gray)',
+      'ST −$1.00',
+      'OS $0.75 (gray)',
+      'BP −$5.50',
+    ])
+  })
+
+  it('“Who gets paid?”: players behind are grayed', () => {
+    expect(paymentChoices(game, 'to').filter((c) => c.dim).map((c) => c.player.nickname)).toEqual(['ST', 'BP'])
+  })
+
+  it('exactly 0 is never grayed', () => {
+    const start = { ...game, entries: [] }
+    expect(paymentChoices(start, 'from').some((c) => c.dim)).toBe(false)
+    expect(paymentChoices(start, 'to').some((c) => c.dim)).toBe(false)
+  })
+
+  it('editing a payment shows the scores without it', () => {
+    const index = game.entries.length - 1 // Big P pays Commy $2.00
+    const bp = paymentChoices(game, 'from', index).find((c) => c.player.id === 'BP')!
+    expect(formatMoney(bp.points)).toBe('−$7.50')
   })
 })

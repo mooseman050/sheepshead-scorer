@@ -15,12 +15,13 @@ one-time setup in the Firebase console, and what the security rules do.
 
 ## Publish the security rules (do this once, and again whenever `firestore.rules` changes)
 
-> **Changed again in Phase 6d-1 (bump celebration).** Publish the new rules right after
-> the update is live. Until you do, the old rules refuse the **bump celebration list**:
-> the starting phrases never appear, and nothing can be added, recorded or deleted in
-> Settings → Bump celebration (checking Bump still flashes, but says nothing).
+> **Changed again in Phase 6d-2 (part 1).** Publish the new rules right after the update
+> is live. Until you do, the old rules refuse two new things: the **Bump celebration
+> on/off switch** in Group settings (it flips back), and **guests** (adding a new player
+> as "Guest (this game only)" fails with "The group database refused…").
 >
-> (Phase 6c changed them too, for the roster and ending games.)
+> (Phase 6d-1 changed them for the bump celebration list, and Phase 6c for the roster
+> and ending games.)
 
 Until you do this, the database refuses everything ("production mode"), and the
 app shows: *"The group database refused this phone…"*.
@@ -45,14 +46,14 @@ app shows: *"The group database refused this phone…"*.
 - **New groups must use a proper random code**, and only contain a name (1–40
   characters) and a yes/no Practice flag.
 - **Groups can't be deleted**, and a group can't be switched between Practice and
-  real. Only its **name** can change.
+  real. Only its **name** and its **Bump celebration on/off switch** can change.
 - **Inside a group you know the code of**, you can read the game in progress and the
   past games, and add, update (to link old games to player profiles) and delete past games.
   (Anyone with the link is trusted: only text it to the group.)
 - **The roster** (player profiles): any phone in the group can add, edit and delete
   profiles. Each one may only hold a name (1–24 characters), a nickname (1–4), a Venmo
-  username (up to 30), archived yes/no, and the time it was saved, which must be the
-  database's own clock. (The app only offers Delete for someone who never played.)
+  username (up to 30), archived yes/no, guest yes/no, and the time it was saved, which
+  must be the database's own clock. (The app only offers Delete for someone who never played.)
 - **The bump celebration list** (SPEC 5.8): any phone in the group can add, edit and
   delete phrases and clips. A phrase may only hold its text (1–200 characters); a clip
   only a name (1–40 characters), its sound stored as text (at most 160,000 characters,

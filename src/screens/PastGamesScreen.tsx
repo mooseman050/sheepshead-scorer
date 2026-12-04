@@ -16,6 +16,9 @@ interface Props {
   version?: number
 }
 
+/** How long "Loading…" shows before it says "No games yet" (and keeps checking). */
+const SLOW_MS = 2_000
+
 /** Newest first: by date, then when it was saved. */
 export function newestFirst(past: PastGame[]): PastGame[] {
   return [...past].sort((a, b) => b.game.date.localeCompare(a.game.date) || (b.savedAt ?? 0) - (a.savedAt ?? 0))
@@ -61,6 +64,13 @@ export function PastGameLine({ past, roster }: { past: PastGame; roster: Profile
 export function PastGamesScreen({ load, roster, onOpen, onDone, version = 0 }: Props) {
   const [past, setPast] = useState<PastGame[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  /** Still waiting after a moment: say "No games yet" rather than hang on "Loading…". */
+  const [slow, setSlow] = useState(false)
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), SLOW_MS)
+    return () => window.clearTimeout(t)
+  }, [])
 
   useEffect(() => {
     let live = true
@@ -77,8 +87,13 @@ export function PastGamesScreen({ load, roster, onOpen, onDone, version = 0 }: P
     <main className="screen">
       <h1>Past Games</h1>
       {problem && <p className="problem">{problem}</p>}
-      {!past && !problem && <p className="muted center">Loading…</p>}
-      {past && past.length === 0 && <p className="muted center">No finished games yet. They show here after End game.</p>}
+      {!past && !problem && !slow && <p className="muted center">Loading…</p>}
+      {((past && past.length === 0) || (!past && !problem && slow)) && (
+        <p className="muted center">
+          No games yet. Games show here after End game.
+          {!past && <small className="block">Still checking with the group…</small>}
+        </p>
+      )}
       {past && past.length > 0 && (
         <ul className="past-list">
           {past.map((p) => (

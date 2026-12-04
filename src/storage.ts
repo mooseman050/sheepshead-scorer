@@ -105,7 +105,8 @@ export function isProfile(v: unknown): v is Profile {
     typeof p.name === 'string' &&
     typeof p.nickname === 'string' &&
     typeof p.venmo === 'string' &&
-    typeof p.archived === 'boolean'
+    typeof p.archived === 'boolean' &&
+    (p.guest === undefined || typeof p.guest === 'boolean')
   )
 }
 

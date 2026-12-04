@@ -40,8 +40,6 @@ interface Props {
   scoresBefore: Record<PlayerId, number>
   onScore: (hand: HandEntry) => void
   onCancel: () => void
-  /** Bump was just checked (SPEC 5.8): called during the tap, so the phone allows sound. */
-  onBump?: (hand: HandEntry) => void
 }
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -61,7 +59,6 @@ export function HandScreen({
   scoresBefore,
   onScore,
   onCancel,
-  onBump,
 }: Props) {
   const [hand, setHand] = useState(initialHand)
   const [menuFor, setMenuFor] = useState<PlayerId | null>(null)
@@ -129,10 +126,8 @@ export function HandScreen({
               onChange={(e) => {
                 const bump = e.target.checked
                 setHand((h) => setBump(h, bump))
-                if (bump) {
-                  setShakes((n) => n + 1)
-                  onBump?.(setBump(hand, true))
-                }
+                // The box shakes; the celebration plays once the hand is saved with Score (SPEC 5.8).
+                if (bump) setShakes((n) => n + 1)
               }}
             />
             <span>Bump</span>

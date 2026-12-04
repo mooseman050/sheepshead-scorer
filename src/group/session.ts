@@ -8,7 +8,8 @@
 // The screens read a snapshot of it (`getSnapshot`) and are told when it
 // changes (`subscribe`).
 import { sortItems, STARTER_PHRASES, type CelebrationItem } from '../celebration/items'
-import { sameName, type Game, type Profile } from '../engine'
+import { bumpToCelebrate } from '../celebration/trigger'
+import { sameName, type Game, type HandEntry, type Profile } from '../engine'
 import { formatDate } from '../format'
 import type { KeyValueStore } from '../storage'
 import {
@@ -35,6 +36,15 @@ import { activeScorer, isMe, newScorer, PRESENCE_EVERY_MS, type Scorer } from '.
 import type { GroupBackend, GroupInfo, GroupState, ImportPlan, PastGame, PastSource, Presence, SyncStatus } from './types'
 import { addToOutbox, type LostChanges, reconcile } from './unsaved'
 import type { AllData } from '../storage'
+
+/** A newly scored bumped hand arrived: every phone with the game open celebrates (SPEC 5.8). */
+export interface BumpEvent {
+  /** Different for every celebration, so the screens can tell a new one from the last. */
+  key: number
+  hand: HandEntry
+  /** The game the hand is in (for the picker's and partner's names). */
+  game: Game
+}
 
 /** A short message to show once, e.g. that a game was ended automatically. */
 export interface Note {
@@ -69,6 +79,8 @@ export interface SessionSnapshot {
   notes: Note[]
   /** A problem in plain English, or null. */
   problem: string | null
+  /** The last bump celebration to play, or null (SPEC 5.8). */
+  bump: BumpEvent | null
 }
 
 /** How a take-over went: done, no connection, or someone else took over first. */
@@ -83,6 +95,8 @@ export interface SessionOptions {
   timers?: boolean
   /** Told when the group's name or Practice flag arrives from the database. */
   onInfo?: (info: GroupInfo) => void
+  /** True while the app isn't on the screen (tests can pretend). */
+  hidden?: () => boolean
 }
 
 const EMPTY: GroupState = { game: null, lastPlayers: null, scorer: null, rev: 0 }
@@ -115,6 +129,9 @@ export class GroupSession {
   /** The app was closed (stop() was called): finish nothing more. */
   private stopped = false
   private lastBeat = 0
+  /** When the app last came back to the screen (this phone's clock), for the bump celebration. */
+  private visibleAt = -Infinity
+  private bumps = 0
   private readonly store: KeyValueStore | null
   private readonly now: () => number
   private readonly backend: GroupBackend
@@ -142,6 +159,7 @@ export class GroupSession {
       lost: loadLostChanges(id, this.store),
       notes: [],
       problem: null,
+      bump: null,
     }
     if (this.offlineGame) this.snap.state = this.display()
   }
@@ -226,7 +244,9 @@ export class GroupSession {
       },
       state: (state, sync, connected) => {
         this.connected = connected ?? sync === 'synced'
+        const before = this.snap.state?.game ?? null
         this.setServer(state, { sync })
+        this.checkBump(before, false)
         if (sync === 'synced') {
           this.confirmed = state
           this.checkOutbox()
@@ -251,7 +271,9 @@ export class GroupSession {
     if (this.options.timers !== false && typeof window !== 'undefined') {
       const t = window.setInterval(() => this.tick(), TICK_MS)
       const onVisible = () => {
-        if (document.visibilityState === 'visible') this.tick(true)
+        if (document.visibilityState !== 'visible') return
+        this.markVisible()
+        this.tick(true)
       }
       document.addEventListener('visibilitychange', onVisible)
       timers.push(() => window.clearInterval(t))
@@ -286,6 +308,39 @@ export class GroupSession {
     this.backend.beat(this.id, myId).catch(() => {
       this.lastBeat = 0 // try again next time
     })
+  }
+
+  // ---- The bump celebration (SPEC 5.8) ----
+
+  /** The app just came back to the screen: hands that arrive in the next moment are old news. */
+  markVisible = () => {
+    this.visibleAt = this.now()
+  }
+
+  private hidden(): boolean {
+    if (this.options.hidden) return this.options.hidden()
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  }
+
+  /**
+   * The game on screen just changed from `before`: if a newly scored hand
+   * that was bumped arrived, every phone celebrates. `local` = scored on
+   * this phone just now (it's on the screen: someone tapped Score).
+   */
+  private checkBump(before: Game | null, local: boolean) {
+    const after = this.snap.state?.game ?? null
+    const hand = bumpToCelebrate(before, after, {
+      enabled: this.snap.info.bumpCelebration !== false,
+      hidden: !local && this.hidden(),
+      msSinceVisible: local ? Infinity : this.now() - this.visibleAt,
+    })
+    if (hand && after) this.set({ bump: { key: ++this.bumps, hand, game: after } })
+  }
+
+  /** The group's "Bump celebration" switch: on or off for every phone (any phone can change it). */
+  setBumpCelebration = (on: boolean) => {
+    this.set({ info: { ...this.snap.info, bumpCelebration: on } })
+    this.backend.setBumpCelebration(this.id, on).catch(this.report)
   }
 
   // ---- Changes that couldn't be saved ----
@@ -610,10 +665,12 @@ export class GroupSession {
    * anything changed elsewhere in the meantime: it never overwrites.
    */
   saveGame = (game: Game) => {
+    const before = this.snap.state?.game ?? null
     const off = this.offlineGame
     if (off) {
       const scorer = activeScorer(off.scorer, this.snap.scorerName ?? off.scorer.name, this.now())
       this.setOffline({ game, scorer })
+      this.checkBump(before, true)
       return
     }
     const state = this.current()
@@ -621,6 +678,7 @@ export class GroupSession {
     const me = activeScorer(state.scorer, this.snap.scorerName ?? state.scorer.name, this.now())
     const next: GroupState = { game, lastPlayers: game.players, scorer: me, rev: state.rev + 1, updatedAt: state.updatedAt }
     this.setServer(next)
+    this.checkBump(before, true)
     this.remember(game)
     this.backend.saveGame(this.id, game, me, next.rev).catch((e: unknown) => {
       // Refused: the outbox check lists what didn't save, once the database's copy arrives.

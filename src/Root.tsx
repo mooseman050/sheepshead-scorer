@@ -158,6 +158,9 @@ export function GroupApp({ backend, membership, onLeave }: GroupAppProps) {
         scorerProfileId={snap.scorerProfileId}
         notes={snap.notes}
         celebrations={snap.celebrations}
+        bump={snap.bump}
+        celebrationOn={info.bumpCelebration !== false}
+        onCelebrationOn={session.setBumpCelebration}
       />
     </>
   )

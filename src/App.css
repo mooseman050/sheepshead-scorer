@@ -2141,3 +2141,67 @@ body.practice-mode::after {
 @keyframes recording-blink {
   50% { opacity: 0.2; }
 }
+
+/* The dealer's cell: a small gold triangle filling its bottom-right corner (SPEC 5.3). */
+.score-grid .cell.dealer {
+  background-image: linear-gradient(to top left, var(--accent) 50%, transparent 50%);
+  background-size: 0.75rem 0.75rem;
+  background-position: bottom right;
+  background-repeat: no-repeat;
+}
+
+/* Viewers' phones: sound needs a tap first (SPEC 5.8). */
+.sound-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 39;
+  padding: 0.8rem 1rem;
+  padding-top: max(0.8rem, env(safe-area-inset-top));
+  border: none;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 1.05rem;
+  font-weight: 800;
+  text-align: center;
+  cursor: pointer;
+}
+
+/* Payment form: each player's score now, in dollars (SPEC 5.6). */
+.pick-score {
+  display: block;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.pick-score.up {
+  color: var(--good);
+}
+.pick-score.down {
+  color: var(--danger);
+}
+.pick-chip[aria-pressed='true'] .pick-score {
+  color: var(--accent-text);
+}
+/* Grayed out, but still tappable. */
+.pick-chip.dim:not([aria-pressed='true']) {
+  opacity: 0.45;
+}
+
+.block {
+  display: block;
+}
+
+/* A guest in a past game, with "Add to roster" (SPEC 5.11). */
+.guest-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+}
+.guest-choice {
+  border: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}

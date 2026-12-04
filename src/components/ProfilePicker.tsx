@@ -1,8 +1,8 @@
 // Picking people from the group's roster (SPEC 5.11): a grid of profiles to
 // tap, and "+ New player", which makes a profile on the spot.
 import { useState } from 'react'
-import { checkProfile, makeProfile, type Check, type Profile } from '../engine'
-import { PlayerForm } from './PlayerForm'
+import type { Check, Profile } from '../engine'
+import { ProfileForm } from './ProfileForm'
 
 interface Props {
   /** The profiles to show (normally the roster without archived ones, A to Z). */
@@ -41,20 +41,24 @@ export function ProfileGrid({ profiles, picked = [], onTap, why }: Props) {
 }
 
 /**
- * "+ New player": a button that opens a name + nickname form. The new
- * profile goes into the roster (`onCreate`), checked against the whole
- * roster (and anything else `extraCheck` says, e.g. a nickname used in the game).
+ * "+ New player": a button that opens the full profile form (name, nickname,
+ * optional Venmo, and "Save to roster" or "Guest (this game only)", SPEC
+ * 5.11). The new profile goes into the group's profiles (`onCreate`), checked
+ * against all of them (and anything else `extraCheck` says, e.g. a nickname
+ * used in the game).
  */
 export function NewProfileButton({
   roster,
   onCreate,
   extraCheck,
   label = '+ New player',
+  allowGuest = true,
 }: {
   roster: Profile[]
   onCreate: (profile: Profile) => void
   extraCheck?: (name: string, nickname: string) => Check
   label?: string
+  allowGuest?: boolean
 }) {
   const [open, setOpen] = useState(false)
   if (!open) {
@@ -67,15 +71,12 @@ export function NewProfileButton({
   return (
     <div className="card new-player-card">
       <h2>New player</h2>
-      <p className="muted small-print">Saved to the roster for next time.</p>
-      <PlayerForm
-        submitLabel="Add"
-        check={(name, nickname) => {
-          const check = checkProfile({ name, nickname }, roster)
-          return check.ok && extraCheck ? extraCheck(name, nickname) : check
-        }}
-        onSubmit={(name, nickname) => {
-          onCreate(makeProfile({ name, nickname }))
+      <ProfileForm
+        roster={roster}
+        allowGuest={allowGuest}
+        extraCheck={extraCheck}
+        onSave={(profile) => {
+          onCreate(profile)
           setOpen(false)
         }}
         onCancel={() => setOpen(false)}

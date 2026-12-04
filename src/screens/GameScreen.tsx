@@ -23,6 +23,7 @@ import {
   type GridCell,
   type HandEntry,
   type Player,
+  type Profile,
 } from '../engine'
 import { formatScore, formatScoreChange, type ScoreUnit } from '../format'
 import { useLongPress } from '../hooks/useLongPress'
@@ -57,6 +58,9 @@ export interface ArchivedProps {
   labels: string[]
   onBack: () => void
   onDelete: () => void
+  /** Guests who played in it (SPEC 5.11), each with "Add to roster". */
+  guests?: Profile[]
+  onAddToRoster?: (guest: Profile) => void
 }
 
 /** How long the full name stays up after tapping a nickname, in milliseconds. */
@@ -284,6 +288,16 @@ export function GameScreen({
               ))}
             </div>
           </div>
+          {archived.guests?.map((guest) => (
+            <div key={guest.id} className="guest-row">
+              <span>
+                Guest: <b>{guest.name}</b> ({guest.nickname})
+              </span>
+              <button type="button" className="button" onClick={() => archived.onAddToRoster?.(guest)}>
+                Add to roster
+              </button>
+            </div>
+          ))}
           <div className="score-buttons">
             <button type="button" className="button" onClick={archived.onBack}>
               Back
@@ -424,13 +438,14 @@ export function GameScreen({
   )
 }
 
-/** One player's cell: running total, markers (d, P, *) and colour. */
+/** One player's cell: running total, markers (P, *), colour, and a gold corner for the dealer. */
 function Cell({ cell, unit }: { cell: GridCell; unit: ScoreUnit }) {
-  const marks = `${cell.dealer ? 'd' : ''}${cell.picker ? 'P' : ''}${cell.partner ? '*' : ''}`
+  const marks = `${cell.picker ? 'P' : ''}${cell.partner ? '*' : ''}`
   return (
-    <td className={`cell ${cell.tone}`}>
+    <td className={`cell ${cell.tone}${cell.dealer ? ' dealer' : ''}`}>
       {formatScore(cell.total, unit)}
       {marks && <sup>{marks}</sup>}
+      {cell.dealer && <span className="visually-hidden"> (dealer)</span>}
     </td>
   )
 }
