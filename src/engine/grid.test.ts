@@ -176,10 +176,11 @@ describe('editing a hand (SPEC 5.3, edit test in 6.1)', () => {
     const players = playersAtHand(g, 0)
     expect(players.map((p) => p.id)).toEqual(ORDER) // Dan wasn't there yet
     expect(players.find((p) => p.id === 'ST')?.active).toBe(true) // Steph hadn't left yet
-    // "Make dealer" while editing works out sitters from those players only.
-    const h = setDealer(handForEdit(g, 0).hand, players, 'NA')
+    // "Make dealer" while editing only moves the dealer; sitters stay as they were.
+    const h = setDealer(handForEdit(g, 0).hand, 'NA')
+    expect(h.dealerId).toBe('NA')
     expect(Object.keys(h.roles)).toHaveLength(7)
-    expect(ORDER.filter((id) => h.roles[id] === 'sitting')).toEqual(['CO', 'NA'])
+    expect(ORDER.filter((id) => h.roles[id] === 'sitting')).toEqual(['CO', 'BP'])
   })
 
   it('refuses to open a payment row as a hand', () => {

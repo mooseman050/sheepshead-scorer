@@ -1,7 +1,6 @@
 // Changing a hand on the hand scoring screen before it is saved (SPEC 5.4).
 // Every function returns a NEW hand and leaves the old one unchanged.
 import { scoreHand } from './scoring'
-import { defaultRoles } from './seating'
 import type { Check, HandEntry, HandResult, Player, PlayerId, Role } from './types'
 import { checkHand } from './validation'
 
@@ -41,17 +40,12 @@ export function togglePartner(hand: HandEntry, playerId: PlayerId): HandEntry {
 }
 
 /**
- * "Make dealer": changes the dealer and works out the default sitters for the
- * new dealer again (SPEC 3.2). The Picker and Partner are kept if that player
- * still plays; any other role changes are reset.
+ * "Make dealer": moves the dealer marker only. Who sits is NOT worked out
+ * again; the scorekeeper changes sitters by hand (press and hold → Sitting).
+ * The next new hand still works out its dealer and sitters from this hand's dealer.
  */
-export function setDealer(hand: HandEntry, players: Player[], dealerId: PlayerId): HandEntry {
-  const roles = defaultRoles(players, dealerId)
-  for (const id of Object.keys(roles)) {
-    const old = hand.roles[id]
-    if (roles[id] !== 'sitting' && (old === 'picker' || old === 'partner')) roles[id] = old
-  }
-  return { ...hand, dealerId, roles }
+export function setDealer(hand: HandEntry, dealerId: PlayerId): HandEntry {
+  return { ...hand, dealerId }
 }
 
 export function setResult(hand: HandEntry, result: HandResult): HandEntry {

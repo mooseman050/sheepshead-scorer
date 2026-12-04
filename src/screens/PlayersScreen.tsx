@@ -11,8 +11,8 @@ import {
   checkRoomForPlayer,
   currentTotals,
   editPlayer,
-  formatMoney,
   leaveGame,
+  leaveMessage,
   moveSeatInGame,
   rejoinGame,
   type Game,
@@ -122,7 +122,7 @@ export function PlayersScreen({ game, onChange, onDone }: Props) {
       {leaving && (
         <ConfirmDialog
           title={`${leaving.name} leaves the game?`}
-          message={`${leaving.name}’s score stays at ${formatPoints(totals[leaving.id] ?? 0)} (${formatMoney(totals[leaving.id] ?? 0)}) and no payment is recorded. To settle up, use the Payment button. ${leaving.name} can rejoin later.`}
+          message={leaveMessage(game, leaving.id)}
           confirmLabel="Leave game"
           onConfirm={() => {
             onChange(leaveGame(game, leaving.id))

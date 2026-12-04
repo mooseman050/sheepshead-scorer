@@ -1,7 +1,7 @@
 // Dealer and sitting defaults (SPEC 3.1, 3.2) and leaving (SPEC 3.10, 6.3).
 import { describe, expect, it } from 'vitest'
 import {
-  canScoreNewHand, checkLeave, createGame, draftNextHand, gameStatus, leaveGame, recordHand, rejoinGame, statusLine,
+  canScoreNewHand, checkLeave, createGame, leaveMessage, recordPayment, draftNextHand, gameStatus, leaveGame, recordHand, rejoinGame, statusLine,
 } from './game'
 import { buildSampleGame, nextHand, SAMPLE_PLAYERS } from './sampleGame'
 import { defaultPlayingIds, defaultRoles, nextDealer } from './seating'
@@ -112,9 +112,9 @@ describe('leaving: rules and the status bar (SPEC 3.10, 6.3)', () => {
     // Sample game; after hand 6 (OS dealt) and hand 7 (BP), CO, NA, CU deal 8–10; Nicki deals 11.
     let g = leaveGame(buildSampleGame(), 'ST')
     for (let i = 0; i < 4; i++) g = scoreNext(g)
-    expect(statusLine(g)).toBe('Hand 11 · Dealer: Nicki')
+    expect(statusLine(g)).toBe('Hand 11 · Dealer: Nicki · x1')
     g = scoreNext(g)
-    expect(statusLine(g)).toBe('Hand 12 · Dealer: Other Steph')
+    expect(statusLine(g)).toBe('Hand 12 · Dealer: Other Steph · x1')
   })
 
   it('a player can leave while at least 5 active players would remain', () => {
@@ -136,3 +136,16 @@ describe('leaving: rules and the status bar (SPEC 3.10, 6.3)', () => {
   })
 })
 
+
+describe('the leave message', () => {
+  it('mentions settling up with the Payment button when the score isn’t 0', () => {
+    expect(leaveMessage(buildSampleGame(), 'ST')).toBe(
+      'Steph’s score stays at −4 (−$1.00) and no payment is recorded. To settle up, use the Payment button. Steph can rejoin later.',
+    )
+  })
+
+  it('leaves that out when the score is 0', () => {
+    const settled = recordPayment(buildSampleGame(), 'ST', 'CO', 100) // Steph −4 → 0
+    expect(leaveMessage(settled, 'ST')).toBe('Steph’s score stays at 0. Steph can rejoin later.')
+  })
+})

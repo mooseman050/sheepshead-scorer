@@ -1,6 +1,7 @@
 // The score view grid (SPEC 5.3) and the helpers for editing a past hand.
 // Screens only draw what these functions return; no math happens in the screens.
 import { entryCode } from './game'
+import { currentHandNumber } from './seating'
 import { scoreHand } from './scoring'
 import { CENTS_PER_POINT, entryChanges, formatMoney, runningTotals } from './totals'
 import type { Entry, Game, HandEntry, Player, PlayerId, PlayerStatusEntry } from './types'
@@ -162,4 +163,22 @@ export function editChangesPoints(original: HandEntry, edited: HandEntry): boole
   const after = scoreHand(edited)
   const ids = new Set([...Object.keys(before), ...Object.keys(after)])
   return [...ids].some((id) => (before[id] ?? 0) !== (after[id] ?? 0))
+}
+
+// ---- Upcoming doublers (SPEC 3.7) ------------------------------------------
+
+/** A blank row for a scheduled doubler hand that hasn't been played yet. */
+export interface UpcomingRow {
+  handNumber: number
+  /** Always "x2": each scheduled doubler hand starts at x2. */
+  code: string
+}
+
+/**
+ * One blank row per doubler left, after the last scored hand, numbered with the
+ * hands still to come. Each scored hand fills the next one (the count goes down).
+ */
+export function upcomingDoublerRows(game: Game): UpcomingRow[] {
+  const next = currentHandNumber(game)
+  return Array.from({ length: game.doublersLeft }, (_, i) => ({ handNumber: next + i, code: 'x2' }))
 }

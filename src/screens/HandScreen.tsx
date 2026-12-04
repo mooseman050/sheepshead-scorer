@@ -39,8 +39,6 @@ interface Props {
   scoresBefore: Record<PlayerId, number>
   onScore: (hand: HandEntry) => void
   onCancel: () => void
-  /** "Nobody picked": adds a pass and goes back to the score view. Only for a new hand. */
-  onNobodyPicked?: () => void
 }
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -60,7 +58,6 @@ export function HandScreen({
   scoresBefore,
   onScore,
   onCancel,
-  onNobodyPicked,
 }: Props) {
   const [hand, setHand] = useState(initialHand)
   const [menuFor, setMenuFor] = useState<PlayerId | null>(null)
@@ -143,13 +140,6 @@ export function HandScreen({
             <small>tap +1 · hold to type</small>
           </button>
         </div>
-
-        {onNobodyPicked && (
-          <button type="button" className="button nobody-picked" onClick={onNobodyPicked}>
-            Nobody picked
-            <small>Same dealer re-deals · multiplier +1</small>
-          </button>
-        )}
       </section>
 
       <footer className="bottom-bar hand-bottom">
@@ -181,7 +171,7 @@ export function HandScreen({
             setMenuFor(null)
           }}
           onMakeDealer={() => {
-            setHand((h) => setDealer(h, players, menuPlayer.id))
+            setHand((h) => setDealer(h, menuPlayer.id))
             setMenuFor(null)
           }}
           onClose={() => setMenuFor(null)}

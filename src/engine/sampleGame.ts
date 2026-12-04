@@ -1,6 +1,6 @@
 // The worked example from SPEC 6.1, built with the engine's own actions.
 // Used by the tests and (temporarily) by the home page so the math can be checked.
-import { draftNextHand, createGame, nobodyPicked, recordHand, recordPayment } from './game'
+import { draftNextHand, createGame, addOneToNextMultiplier, recordHand, recordPayment } from './game'
 import type { Game, HandEntry, HandResult, Player, PlayerId } from './types'
 
 export const SAMPLE_PLAYERS: Player[] = [
@@ -35,12 +35,12 @@ export function buildSampleGame(): Game {
   // 2. Nacho deals. Curran picks, OS partner, Bump Normal, x1.
   g = recordHand(g, nextHand(g, 'CU', 'OS', 'normal', true))
   // 3. Curran deals. Nobody picked once → x2. Commy picks, Nicki partner, Win NS.
-  g = nobodyPicked(g)
+  g = addOneToNextMultiplier(g)
   g = recordHand(g, nextHand(g, 'CO', 'NI', 'noSchneider', false))
   // 4. Nicki deals. OS picks alone, Win Normal, x1.
   g = recordHand(g, nextHand(g, 'OS', null, 'normal', false))
   // 5. Steph deals. Nobody picked twice → x3. Big P picks alone, Bump Normal.
-  g = nobodyPicked(nobodyPicked(g))
+  g = addOneToNextMultiplier(addOneToNextMultiplier(g))
   g = recordHand(g, nextHand(g, 'BP', null, 'normal', true))
   // 6. OS deals. Nacho picks, Curran partner, Win TL, x1.
   g = recordHand(g, nextHand(g, 'NA', 'CU', 'trickless', false))

@@ -7,7 +7,6 @@ import {
   editHand,
   editPayment,
   handForEdit,
-  nobodyPicked,
   recordHand,
   recordPayment,
   removePayment,
@@ -28,6 +27,9 @@ import { loadCurrentGame, loadLastPlayers, replaceCurrentGame, saveCurrentGame }
 
 type Screen = 'start' | 'setup' | 'game' | 'players' | 'hand' | 'payment'
 
+/** Screens that only open from a button or a row, never from Back/Forward. */
+const FORMS: Screen[] = ['hand', 'payment']
+
 function App() {
   const [game, setGame] = useState<Game | null>(() => loadCurrentGame())
   const [screen, setScreen] = useState<Screen>('start')
@@ -44,7 +46,14 @@ function App() {
   useEffect(() => {
     history.replaceState({ screen: 'start' }, '')
     const onBack = (e: PopStateEvent) => {
-      setScreen((e.state?.screen as Screen | undefined) ?? 'start')
+      let next = (e.state?.screen as Screen | undefined) ?? 'start'
+      // The phone's "forward" swipe must never reopen a form that was closed
+      // (the payment form or a hand): go to the score view instead.
+      if (FORMS.includes(next)) {
+        next = 'game'
+        history.replaceState({ screen: next }, '')
+      }
+      setScreen(next)
       window.scrollTo(0, 0)
     }
     window.addEventListener('popstate', onBack)
@@ -83,15 +92,6 @@ function App() {
     }
     setScreen('game')
     history.back() // so the phone's Back button doesn't reopen the hand
-  }
-
-  /** "Nobody picked" from the hand screen: one more pass, back to the score view. */
-  function passFromHand() {
-    if (!game) return
-    changeGame(nobodyPicked(game))
-    setFocusIndex(null)
-    setScreen('game')
-    history.back()
   }
 
   function openPayment(index: number | null) {
@@ -171,18 +171,16 @@ function App() {
         scoresBefore={currentTotals(game)}
         onScore={scoreHand}
         onCancel={() => history.back()}
-        onNobodyPicked={passFromHand}
       />
     )
   }
   if (game && screen === 'payment') {
-    const existing = paymentIndex === null ? undefined : game.entries[paymentIndex]
-    const editing = existing?.kind === 'payment' ? existing : null
+    const editing = paymentIndex !== null && game.entries[paymentIndex]?.kind === 'payment'
     return (
       <PaymentScreen
         key={paymentIndex ?? 'new'}
-        players={game.players}
-        initial={editing}
+        game={game}
+        editIndex={editing ? paymentIndex : null}
         onSave={savePayment}
         onRemove={editing ? () => savePayment(null) : undefined}
         onCancel={() => history.back()}

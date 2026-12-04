@@ -1,10 +1,30 @@
 // The payment form (SPEC 3.9, 5.6): typed dollars → a payment, and its preview.
-import { paymentChanges } from './totals'
-import type { PaymentEntry, Player, PlayerId } from './types'
+import { CENTS_PER_POINT, currentTotals, paymentChanges } from './totals'
+import type { Game, PaymentEntry, Player, PlayerId } from './types'
 import { checkPayment } from './validation'
 
-/** Quick amount buttons on the payment form, in cents: $1, $2, $5. */
-export const QUICK_PAYMENT_CENTS = [100, 200, 500]
+/** The "+$1" and "+$0.25" buttons on the payment form, in cents. */
+export const PAYMENT_STEPS_CENTS = [100, 25]
+
+/**
+ * What a player owes right now, in cents: their negative total as dollars,
+ * or 0 if they're not behind. When editing a payment, pass its index so that
+ * payment is left out (it's the one being changed).
+ */
+export function amountOwedCents(game: Game, playerId: PlayerId, skipIndex: number | null = null): number {
+  const g = skipIndex === null ? game : { ...game, entries: game.entries.filter((_, i) => i !== skipIndex) }
+  const total = currentTotals(g)[playerId] ?? 0
+  return total < 0 ? -total * CENTS_PER_POINT : 0
+}
+
+/**
+ * Adds to the typed amount: "2.00" + 25 cents → "2.25". If the box doesn't
+ * hold a readable amount, it starts from $0.
+ */
+export function addToAmount(text: string, cents: number): string {
+  const now = parseDollars(text)
+  return centsToDollarsText((now.ok ? now.cents : 0) + cents)
+}
 
 export type AmountResult = { ok: true; cents: number } | { ok: false; reason: string }
 

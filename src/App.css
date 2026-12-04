@@ -643,6 +643,26 @@ h2 {
   white-space: nowrap;
 }
 
+/* Second line of the command box: the multiplier and doublers left. */
+.multiplier-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+  font-weight: 700;
+}
+
+.doublers-left {
+  font-size: 1.05rem;
+}
+
+.multiplier-hint {
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .home-button {
   flex: none;
   min-height: 2.5rem;
@@ -656,7 +676,6 @@ h2 {
 
 /* Bold, colored badge so nobody misses a doubler (SPEC 5.3). */
 .multiplier-badge {
-  display: inline-block;
   padding: 0 0.45rem;
   border-radius: 8px;
   background: #ff5c33;
@@ -669,7 +688,7 @@ h2 {
 
 .score-buttons {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.5rem;
 }
 
@@ -679,8 +698,61 @@ h2 {
   font-size: 1rem;
 }
 
-.score-buttons .span-2 {
-  grid-column: span 2;
+/* The multiplier in the command box: tap +1, press and hold to type. */
+.multiplier-tap {
+  display: inline-block;
+  min-height: 2.4rem;
+  min-width: 3rem;
+  padding: 0 0.6rem;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  font-weight: 900;
+  font-size: 1.05rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.multiplier-tap.multiplier-badge {
+  background: #ff5c33;
+  border-color: #ffb199;
+  color: #fff;
+  box-shadow: none;
+}
+
+.multiplier-tap:active {
+  filter: brightness(1.3);
+}
+
+/* Scheduled doublers still to come: blank rows below the last scored hand. */
+.grid-upcoming .col-num {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.grid-upcoming .col-code {
+  opacity: 0.7;
+}
+
+.score-grid .cell.blank {
+  background: var(--bg);
+  border-left: 1px dashed var(--border);
+}
+
+/* +$1, +$0.25, Full balance, Clear on the payment form. */
+.amount-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.amount-buttons .button {
+  min-height: 3rem;
+  padding: 0.4rem;
 }
 
 .unit-toggle span {
@@ -846,10 +918,6 @@ h2 {
   font-size: 1.4rem;
   font-weight: 700;
   padding: 0.5rem 0;
-}
-
-.quick-amount {
-  padding: 0.4rem 0.7rem;
 }
 
 .preview-line {
