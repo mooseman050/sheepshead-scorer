@@ -1,4 +1,6 @@
-// The app: which screen is showing, and the game in progress (saved after every change).
+// The app's screens for a phone that's in a group: which screen is showing.
+// The game itself is the group's (it comes in as `state` and changes go out
+// through `actions`), so every phone in the group sees the same game.
 import { useEffect, useState } from 'react'
 import './App.css'
 import {
@@ -17,21 +19,45 @@ import {
   type Player,
 } from './engine'
 import { todayISO, type ScoreUnit } from './format'
+import type { GroupState, ImportPlan, SyncStatus } from './group/types'
 import { GameScreen } from './screens/GameScreen'
+import { GroupSettingsScreen } from './screens/GroupSettingsScreen'
 import { HandScreen } from './screens/HandScreen'
 import { PaymentScreen } from './screens/PaymentScreen'
 import { PlayersScreen } from './screens/PlayersScreen'
 import { SetupScreen } from './screens/SetupScreen'
 import { StartScreen } from './screens/StartScreen'
-import { loadCurrentGame, loadLastPlayers, replaceCurrentGame, saveCurrentGame } from './storage'
+import type { AllData, Membership } from './storage'
 
-type Screen = 'start' | 'setup' | 'game' | 'players' | 'hand' | 'payment'
+type Screen = 'start' | 'setup' | 'game' | 'players' | 'hand' | 'payment' | 'group'
 
 /** Screens that only open from a button or a row, never from Back/Forward. */
 const FORMS: Screen[] = ['hand', 'payment']
 
-function App() {
-  const [game, setGame] = useState<Game | null>(() => loadCurrentGame())
+/** Changes to the group's data. They show on this phone at once and reach other phones within a second or two. */
+export interface GroupActions {
+  saveGame: (game: Game) => void
+  /** Starts a new game; the one in progress is kept for Past Games if anything was recorded. */
+  startGame: (fresh: Game) => void
+  /** Throws the game in progress away without saving it. */
+  discardGame: () => void
+  rename: (name: string) => void
+  loadData: () => Promise<AllData>
+  planImport: (data: AllData) => Promise<ImportPlan>
+  applyImport: (plan: ImportPlan) => void
+}
+
+interface Props {
+  group: Membership
+  /** The group's game and last players, or null while they're still loading. */
+  state: GroupState | null
+  sync: SyncStatus
+  actions: GroupActions
+  onLeaveGroup: () => void
+}
+
+function App({ group, state, sync, actions, onLeaveGroup }: Props) {
+  const game = state?.game ?? null
   const [screen, setScreen] = useState<Screen>('start')
   /** The entry being edited on the hand screen, or null when scoring a new hand. */
   const [editIndex, setEditIndex] = useState<number | null>(null)
@@ -69,14 +95,11 @@ function App() {
   }
 
   function changeGame(next: Game) {
-    setGame(next)
-    saveCurrentGame(next)
+    actions.saveGame(next)
   }
 
   function startGame(players: Player[]) {
-    const fresh = startNewGame(players, todayISO())
-    replaceCurrentGame(fresh)
-    setGame(fresh)
+    actions.startGame(startNewGame(players, todayISO()))
     go('game', true)
   }
 
@@ -130,7 +153,18 @@ function App() {
   }
 
   if (screen === 'setup') {
-    return <SetupScreen lastPlayers={loadLastPlayers()} onStart={startGame} onCancel={() => history.back()} />
+    return <SetupScreen lastPlayers={state?.lastPlayers ?? null} onStart={startGame} onCancel={() => history.back()} />
+  }
+  if (screen === 'group') {
+    return (
+      <GroupSettingsScreen
+        group={group}
+        sync={sync}
+        onRename={actions.rename}
+        onLeaveGroup={onLeaveGroup}
+        onDone={() => history.back()}
+      />
+    )
   }
   if (game && screen === 'game') {
     return (
@@ -192,13 +226,20 @@ function App() {
   }
   return (
     <StartScreen
+      group={group}
+      loaded={state !== null}
+      sync={sync}
       game={game}
       onContinue={() => {
         setFocusIndex(null)
         go('game')
       }}
       onNewGame={() => go('setup')}
-      onRestored={() => setGame(loadCurrentGame())}
+      onDiscard={actions.discardGame}
+      onGroupSettings={() => go('group')}
+      loadData={actions.loadData}
+      planImport={actions.planImport}
+      applyImport={actions.applyImport}
     />
   )
 }

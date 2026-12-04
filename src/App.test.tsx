@@ -1,6 +1,8 @@
 import { renderToString } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
-import App from './App'
+import { describe, expect, it, vi } from 'vitest'
+import App, { type GroupActions } from './App'
+import { createMemoryBackend } from './group/memoryBackend'
+import { Root } from './Root'
 import {
   addPlayerToGame,
   currentTotals,
@@ -21,36 +23,158 @@ import {
 import { buildSampleGame, SAMPLE_PLAYERS } from './engine/sampleGame'
 import { type ScoreUnit } from './format'
 import { GameScreen } from './screens/GameScreen'
+import { GroupSettingsScreen } from './screens/GroupSettingsScreen'
+import { InGroupScreen } from './screens/InGroupScreen'
+import { JoinScreen } from './screens/JoinScreen'
 import { HandScreen } from './screens/HandScreen'
 import { PaymentScreen } from './screens/PaymentScreen'
 import { PlayersScreen } from './screens/PlayersScreen'
 import { SetupScreen } from './screens/SetupScreen'
-import { StartScreen } from './screens/StartScreen'
 
 const noop = () => {}
 const text = (html: string) => html.replace(/<!-- -->/g, '')
 
+const GROUP = { id: 'K7QM3XWP9TRB', name: 'Thursday Sheepshead', practice: false }
+const PRACTICE = { id: '222222222222', name: 'Testing', practice: true }
+const noActions: GroupActions = {
+  saveGame: noop,
+  startGame: noop,
+  discardGame: noop,
+  rename: noop,
+  loadData: async () => ({ currentGame: null, lastPlayers: null, pastGames: [] }),
+  planImport: async () => ({ setGame: null, setLastPlayers: null, addPast: [], currentToPast: false, alreadyThere: 0 }),
+  applyImport: noop,
+}
+const renderApp = (game: Game | null, group = GROUP, loaded = true) =>
+  text(
+    renderToString(
+      <App
+        group={group}
+        state={loaded ? { game, lastPlayers: null } : null}
+        sync="synced"
+        actions={noActions}
+        onLeaveGroup={noop}
+      />,
+    ),
+  )
+
 describe('start screen', () => {
-  it('with no game: New Game, and Past Games coming soon; no Continue', () => {
-    const html = text(renderToString(<App />))
+  it('with no game: New Game, and Past Games coming soon; no Continue or Discard', () => {
+    const html = renderApp(null)
     expect(html).toContain('New Game')
     expect(html).toContain('Coming soon')
     expect(html).not.toContain('Continue Game')
-    expect(html).not.toContain('Phase 1 math check')
+    expect(html).not.toContain('Discard game')
   })
 
-  it('with a game in progress: Continue Game', () => {
-    const game = startNewGame(SAMPLE_PLAYERS, '2026-12-04')
-    const html = text(renderToString(<StartScreen game={game} onContinue={noop} onNewGame={noop} onRestored={noop} />))
+  it('with a game in progress: Continue Game and Discard game', () => {
+    const html = renderApp(startNewGame(SAMPLE_PLAYERS, '2026-12-04'))
     expect(html).toContain('Continue Game')
     expect(html).toContain('7 players · Hand 1')
+    expect(html).toContain('Discard game')
+  })
+
+  it('shows which group this phone is in, live status, and a way to the group settings', () => {
+    const html = renderApp(null)
+    expect(html).toContain('Thursday Sheepshead')
+    expect(html).toContain('Group ⚙')
+    expect(html).toContain('Live: in step with the group')
+    expect(html).not.toContain('PRACTICE')
+  })
+
+  it('a practice group is clearly marked', () => {
+    const html = renderApp(null, PRACTICE)
+    expect(html).toContain('PRACTICE')
+    expect(html).toContain('Testing')
+  })
+
+  it('while the group’s games are loading: no game buttons yet', () => {
+    const html = renderApp(null, GROUP, false)
+    expect(html).toContain('Loading the group’s games')
+    expect(html).not.toContain('New Game')
   })
 
   it('has Export backup (never backed up yet) and Import backup', () => {
-    const html = text(renderToString(<App />))
+    const html = renderApp(null)
     expect(html).toContain('Export backup')
     expect(html).toContain('Last backup: Never')
     expect(html).toContain('Import backup')
+  })
+})
+
+describe('phone not in a group yet', () => {
+  it('opens on the welcome screen: join with a link or code, or create a group', () => {
+    const html = text(renderToString(<Root backend={createMemoryBackend()} />))
+    expect(html).toContain('Join your group')
+    expect(html).toContain('Paste the invite link, or type the code')
+    expect(html).toContain('No group yet? Create one')
+  })
+
+  it('the join screen looks the group up first', () => {
+    const html = text(
+      renderToString(
+        <JoinScreen backend={createMemoryBackend()} groupId="K7QM3XWP9TRB" current={PRACTICE} onJoined={noop} onCancel={noop} />,
+      ),
+    )
+    expect(html).toContain('Finding the group')
+  })
+
+  it('after joining in Safari on an iPhone: Copy invite, add to the home screen, then paste it there', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', maxTouchPoints: 5 })
+    try {
+      const html = text(renderToString(<InGroupScreen group={GROUP} how="joined" onDone={noop} />))
+      expect(html).toContain('You’re in!')
+      expect(html).toContain('Copy invite')
+      expect(html).toContain('Add to Home Screen')
+      expect(html).toContain('Tap <b>Paste</b>, then <b>Join</b>')
+      expect(html).toContain('K7QM-3XWP-9TRB')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('after joining in Chrome on Android: install, and it’s already in the group', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', maxTouchPoints: 5 })
+    try {
+      const html = text(renderToString(<InGroupScreen group={GROUP} how="joined" onDone={noop} />))
+      expect(html).toContain('Install app')
+      expect(html).toContain('already in this group')
+      expect(html).not.toContain('Copy invite')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('after creating a group: the invite code and link', () => {
+    const html = text(renderToString(<InGroupScreen group={PRACTICE} how="created" onDone={noop} />))
+    expect(html).toContain('Group created')
+    expect(html).toContain('2222-2222-2222')
+    expect(html).toContain('#join=222222222222')
+    expect(html).toContain('PRACTICE')
+  })
+})
+
+describe('group settings', () => {
+  it('name, invite link and code, which group this phone is in, and leaving', () => {
+    const html = text(
+      renderToString(<GroupSettingsScreen group={GROUP} sync="pending" onRename={noop} onLeaveGroup={noop} onDone={noop} />),
+    )
+    expect(html).toContain('This phone is in')
+    expect(html).toContain('Real group')
+    expect(html).toContain('Thursday Sheepshead')
+    expect(html).toContain('K7QM-3XWP-9TRB')
+    expect(html).toContain('https://mooseman050.github.io/sheepshead-scorer/#join=K7QM3XWP9TRB')
+    expect(html).toContain('Copy link')
+    expect(html).toContain('will sync when you’re back online')
+    expect(html).toContain('Leave this group on this phone')
+  })
+
+  it('a practice group says so', () => {
+    const html = text(
+      renderToString(<GroupSettingsScreen group={PRACTICE} sync="synced" onRename={noop} onLeaveGroup={noop} onDone={noop} />),
+    )
+    expect(html).toContain('PRACTICE')
+    expect(html).toContain('Practice group: for testing')
   })
 })
 

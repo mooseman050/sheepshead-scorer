@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.11 · Dec 4, 2026
-**Status:** Phases 0–5 and 6a done (v0.9 and v0.10 = changes after testing Phase 5). Next: 6b. This file is the source of truth for the app.
+**Version:** 0.12 · Dec 4, 2026
+**Status:** Phases 0–5 and 6a done (v0.9 and v0.10 = changes after testing Phase 5). 6b-1 (shared database) built in v0.12. Next: 6b-2. This file is the source of truth for the app.
+
+**Changes in v0.12 (Phase 6b-1, shared group):** all game data moves from the phone to one shared online database (Firebase Firestore) for our group: every phone in the group can view and score, and history and stats are shared (1, 2, 4). Phones join with a private invite link or code, with no accounts or passwords (5.13). One game in progress at a time for the group. A separate **Practice** group for testing. **Discard game** (5.1). **Group settings** screen (5.13). Import now adds a backup's games to the group instead of replacing everything, and never adds a game twice (5.9). One scorer at a time with "Take over scoring" planned for 6b-2. New build plan (7): 6b-1 … 6e, then 7.
 
 **Changes in v0.11 (planning Phase 6):** Phase 6 is split into 6a–6d (section 7); install to home screen, offline and update message (5.10); backup and restore from the start screen with a versioned file (5.9); new decisions for later phases: auto-end after 24 hours of no activity (5.1, 5.7), bump phrases spoken by the phone's voice with an editable list in Settings (5.8, 5.12), a saved player roster that new games pick from (5.11); Venmo payouts with a QR code added to ideas for later (8).
 
@@ -26,9 +28,11 @@
 
 A **scoring-only** phone app for our Sheepshead group. We deal and play with real cards. The app only records each hand and keeps the running score.
 
-- **One scorekeeper** enters hands on one phone (v1). Live read-only viewing for everyone else comes later (Phase 7).
+- **One shared group:** all games live in one shared online database for our group. Any phone in the group can view and score; history and stats are shared no matter whose phone was used (5.13).
+- **One scorer at a time** per game. Anyone can **Take over scoring**, with a confirmation (Phase 6b-2). Everyone else sees the score live.
+- **One game in progress** at a time for the group.
 - **Goals:** accurate math; fast entry with a drink in one hand; forgiving (easy to fix mistakes); clean enough to show off as a portfolio project.
-- **Not in v1:** playing cards in the app, leasters, cracking/knocking/blitzing, App Store / Play Store, more than one person editing.
+- **Not in v1:** playing cards in the app, leasters, cracking/knocking/blitzing, App Store / Play Store, more than one person scoring the same game at the same moment.
 
 ---
 
@@ -40,12 +44,13 @@ A **scoring-only** phone app for our Sheepshead group. We deal and play with rea
 | Code | React + TypeScript, built with Vite | Mainstream, employer-recognizable, well supported by Claude Code |
 | Tests | Vitest automated tests for all scoring math | Proves the math is right; good portfolio practice |
 | Hosting | GitHub Pages (free) | Code and app live in one place |
-| Data storage | On the scorekeeper's phone (browser storage / IndexedDB) | No accounts or servers needed for v1 |
-| Backup | Export / import one backup file with all app data (5.9) | Guards against lost browser data (see note) |
+| Data storage | One shared online database for the group: **Firebase Firestore** (free tier), changed from "on the scorekeeper's phone" in v0.12 | The whole group shares one set of games; history survives a lost or wiped phone |
+| Sign-in | Firebase **anonymous** sign-in: each phone signs itself in, no accounts or passwords | Nothing to set up for friends; the invite link is the key (5.13) |
+| Offline | Firestore keeps a copy on the phone | Scoring works with no signal and syncs when the phone is back online |
+| Security | Firestore security rules (`firestore.rules`, published in the Firebase console) | Only signed-in phones that know the group's code can read or write it; nobody can list or find groups |
+| Backup | Export / import one backup file with the group's games (5.9) | An extra copy outside Firebase |
 
-**Storage note:** a web app's saved data lives in that phone's browser. Clearing browser data deletes it, and iPhones can clear data for sites that aren't added to the home screen. The app should be installed to the home screen and offer a backup export.
-
-**Built for later live viewing:** all data is stored as a simple list of entries (section 4), so it can later be published to a small online database that friends view by link (Phase 7).
+**Storage note:** the phone keeps only which group it's in, the time of its last backup, and the database's offline copy. On iPhones, an app added to the home screen has **separate storage from Safari**, so it joins the group separately (5.13).
 
 ---
 
@@ -162,6 +167,11 @@ At any time, record "**A pays B $X**":
 
 ## 4. How the data is stored (plain English)
 
+- **Group** (in the shared database): name, and whether it's a **Practice** group. Its ID is a random 12-character code that's also the invite code (5.13). Under it:
+  - **Current state:** the one **game in progress** (or none), and the **last players** (offered when a new game starts).
+  - **Past games:** finished, replaced and imported games. Each one's ID comes from its contents, so the same game is never stored twice.
+- Each phone remembers only **which group it's in** (with the name, to show offline).
+
 - **Game:** date, list of players in seat order, list of entries, **passes on the current hand** (how much the current multiplier was raised above its starting value), **scheduled doublers left**, and the **chosen next dealer** (only when the scorekeeper picked someone other than the usual next dealer; cleared when a hand is scored).
 - **Player:** name, nickname (1–4 letters or numbers), active or left.
 - **Entry:** a **Hand**, a **Payment**, or a **Leave/Rejoin** marker.
@@ -177,9 +187,11 @@ At any time, record "**A pays B $X**":
 ### 5.1 Start screen
 - **New Game**, **Continue Game** (if one is in progress), **Past Games**.
 - Starting a new game asks for confirmation if a game is in progress. If that game has any scored hands, it's kept for Past Games rather than deleted.
-- The game in progress is saved on the phone after every change.
+- The game in progress is saved to the group after every change; every phone in the group sees it within a second or two.
+- **Group label** at the top: the group's name (with a purple **PRACTICE** tag for a practice group) and a live/offline line, e.g. "Live: in step with the group" or "Offline: changes are saved on this phone and will sync when you're back online". Tapping it opens Group settings (5.13).
+- **Discard game** (when a game is in progress): asks for confirmation, then throws the game away for every phone in the group, **without** saving it to Past Games.
 - **Backup** section: **Export backup** (with "Last backup: 3 days ago" or "Never" under it) and **Import backup**. See 5.9.
-- **Auto-end (Phase 6b):** if the current game has had no activity for 24 hours (nothing added or changed), it ends automatically and moves to Past Games. The next time the app opens it shows a short note, e.g. "Your game from Fri, Dec 4 ended automatically and was moved to Past Games."
+- **Auto-end (Phase 6c):** if the current game has had no activity for 24 hours (nothing added or changed), it ends automatically and moves to Past Games. The next time the app opens it shows a short note, e.g. "Your game from Fri, Dec 4 ended automatically and was moved to Past Games."
 
 ### 5.2 New game setup
 - Everyone starts at 0.
@@ -233,7 +245,7 @@ Codes combine, e.g. `x2 B NS`.
 **Buttons on this screen:**
 - **Score next hand** (big)
 - **Add doublers**: quick buttons (**+1**, **+5**, **+1 round** = one per active player) and a number pad to set the count to any number (0 cancels).
-- **Points / $** toggle, **Payment**, **Players**, **Home**. *(Menu with end game, backup and settings comes in Phase 6.)*
+- **Points / $** toggle, **Payment**, **Players**, **Home**. *(Menu with end game and settings comes in Phase 6c.)*
 
 **Editing:** tap any hand row → opens that hand in the hand scoring view (5.4), filled in exactly as it was entered, with each player's score before that hand. **Cancel** leaves it unchanged. If **Score** would change anyone's points, ask "Are you sure you want to change hand #N? Scores after it will be recalculated." (If no points change, e.g. only the dealer was fixed, it saves without asking.) Every later row updates. Hands keep their numbers and their recorded dealers. There is no delete for hands. After saving, the score view opens at the last row as usual (see Scrolling); the changed row flashes if it's on screen. Tapping a payment row opens the payment form to edit it or remove it (removing asks first). The payment form opens **only** from the Payment button or by tapping a payment row (the phone's forward swipe doesn't reopen it).
 - Editing an old hand lists the players who were at the table for that hand: someone who left later is shown, someone added later isn't. **Make dealer** while editing only moves the dealer marker, as for a new hand.
@@ -290,7 +302,7 @@ From player → To player → amount in dollars. Shows the point change before s
 - **+$1** and **+$0.25** add that much on every tap. **Full balance** sets the amount to the payer's full amount owed. **Clear** sets it to $0. The amount can also be typed.
 
 ### 5.7 Past games
-Games land here when they're ended (an **End game** button, Phase 6b), replaced by a new game, or auto-ended after 24 hours with no activity (5.1).
+Games land here when they're ended (an **End game** button, Phase 6c), replaced by a new game, or auto-ended after 24 hours with no activity (5.1).
 List of saved games by date with final totals. Opening one shows its score view **read-only** (no editing). Delete a whole past game with confirmation.
 
 ### 5.8 Bump celebration
@@ -300,10 +312,15 @@ When the bump box is checked: a big shake/flash animation plus a spoken phrase. 
 - The phrase list is included in backups (5.9).
 
 ### 5.9 Backup and restore
-Reached from the start screen.
-- **Export backup** saves **all** app data as one file: the current game, past games, the last players, and anything added later (roster, settings, bump phrases). The file is named like `sheepshead-backup-2026-12-04.json`. On phones it opens the **share sheet**, so it can be saved to Files or sent to yourself; where sharing a file isn't possible it downloads instead.
-- **Last backup:** shown under the button as "Last backup: today / yesterday / 3 days ago" or "Never". It counts a backup as made when the share sheet or download finished (not when cancelled).
-- **Import backup** picks a backup file and shows what's in it, e.g. "1 game in progress (Fri, Dec 4 · 7 players · hand 12), 2 past games. Backup saved Fri, Dec 4." It asks for confirmation, then **replaces** all current data with the backup. A file that isn't a backup, is damaged, or is from a newer version of the app is refused with a plain message and nothing changes.
+Reached from the start screen. Works on the **group's** data (v0.12).
+- **Export backup** saves **all** the group's data as one file: the current game, past games, the last players, and anything added later (roster, settings, bump phrases). The file is named like `sheepshead-backup-2026-12-04.json`. On phones it opens the **share sheet**, so it can be saved to Files or sent to yourself; where sharing a file isn't possible it downloads instead.
+- **Last backup** (remembered per group on each phone): shown under the button as "Last backup: today / yesterday / 3 days ago" or "Never". It counts a backup as made when the share sheet or download finished (not when cancelled).
+- **Import backup** picks a backup file and shows what's in it, e.g. "1 game in progress (Fri, Dec 4 · 7 players · hand 12), 2 past games. Backup saved Fri, Dec 4.", and what it will add to the group. After confirmation it **adds** to the group (changed in v0.12 from replacing everything); it never deletes or replaces anything in the group:
+  - Past games are added, skipping any the group already has. **Importing the same backup twice adds nothing.**
+  - The backup's game in progress becomes the group's game in progress if the group has none; otherwise it's added to past games (if anything was recorded in it).
+  - The last players are filled in only if the group has none.
+  - A file that isn't a backup, is damaged, or is from a newer version of the app is refused with a plain message and nothing changes.
+- **Old phone-only games:** games saved on a phone before groups (v0.11 and earlier) are offered once on the start screen: "Copy into group" (the same as importing them) or "Don't copy". Old phone-only backup files import the same way.
 - **File format:** a JSON text file with `app: "sheepshead-scorer"`, a **backup version number** (starts at 1), when it was saved, and the data. Each future change to the format raises the version, and the app keeps the code to upgrade every older version, so old backups can always be imported.
 
 ### 5.10 Install, offline and updates
@@ -311,16 +328,26 @@ Reached from the start screen.
 - **Offline:** once the app has been opened once with internet, it opens and works fully with no internet.
 - **Updates:** when a new version is published, the app downloads it in the background and shows a small **"New version available — tap to update"** bar. Tapping it switches to the new version right away; it never silently stays on the old one. The game in progress is kept.
 
-### 5.11 Player roster (Phase 6b)
+### 5.11 Player roster (Phase 6c)
 - A saved list of players: **name**, **nickname**, and later a **Venmo username** (section 8).
 - A new game is started by **picking players from the roster** (seat order can still be changed). People added on the spot are saved to the roster.
-- Stats (Phase 6c) follow the roster profile, so a player keeps their history across games even if seats change.
+- Stats (Phase 6d) follow the roster profile, so a player keeps their history across games even if seats change.
 - The roster is included in backups (5.9).
 
-### 5.12 Settings (Phase 6d)
+### 5.12 Settings (Phase 6e)
 - Bump sound **mute** switch.
 - **Bump phrases** list (5.8).
 - Settings are included in backups (5.9).
+
+### 5.13 Groups: joining, invite, Practice (Phase 6b-1)
+- **A phone not in a group** opens on a welcome screen: **Join your group** (paste the invite link or type the code; a **Paste** button where the phone allows it) or **Create a group** (name, and a **Practice group** checkbox).
+- **Group code:** 12 random letters and numbers, shown as `K7QM-3XWP-9TRB`, with look-alike characters left out (no 0/O, 1/I/L). It's the group's ID and the key to it: it can't be guessed.
+- **Invite link:** `https://mooseman050.github.io/sheepshead-scorer/#join=K7QM3XWP9TRB`. The code goes after `#`, so it works on GitHub Pages and never reaches a server. Opening it shows the group's name (with PRACTICE if it is one) and a **Join** button; if the phone is in another group, it says joining switches groups.
+- **iPhone catch:** a texted link opens in Safari, and a home-screen app has separate storage from Safari. So after joining in a browser, the app shows **Copy invite link** and the steps: copy the link → Share → Add to Home Screen → open the app → **Paste** → **Join** (or type the code). On Android the installed app shares Chrome's storage, so it's already in the group.
+- **Group settings** (tap the group label on the start screen): which group this phone is in (real or PRACTICE, plus the live/offline line), rename the group, the code and link with **Share link** and **Copy link**, home-screen steps, and **Leave this group on this phone** (with confirmation; the group's games aren't touched) to switch groups.
+- **Practice group:** a separate group for testing (e.g. kept in Safari while the real group is in the home-screen app). Its games never appear in the real group's history or stats. It's marked everywhere: a purple PRACTICE tag next to its name and a purple frame around every screen. A group can't be switched between practice and real.
+- **Security rules** (`firestore.rules`): a phone must be signed in (anonymously) and know a group's exact code to read or write it; nobody can list or search groups; groups can't be deleted; only the name can be changed.
+- **Scorer role (Phase 6b-2):** one scorer at a time per game; anyone can **Take over scoring** with a confirmation. Until then, any phone in the group can score; if two phones change the game at the same moment, the last change wins.
 
 ---
 
@@ -372,15 +399,16 @@ Each phase ends with something you can try on your phone.
 | 4. Score view ✅ | Grid, markers, colors, codes, status bar, edit rows | The grid matches section 6.1 exactly |
 | 5. Money, payments, doublers, leaving ✅ | $ toggle, payments, Nobody picked (tap the multiplier), scheduled doublers, leave/rejoin | Sections 6.2 and 6.4 work |
 | 6a. Install, offline, backup ✅ | Home-screen install (iPhone + Android), works offline, "New version available" message, backup export/import (5.9, 5.10) | Installed app opens with no internet; a backup exports and imports back |
-| 6b. Profiles, ending games | Player roster (5.11), End game, auto-end after 24 hours, Past Games screen (read-only) | A finished game shows in Past Games |
-| 6c. Lifetime stats | Stats across games, per roster profile | Stats match a few games added up by hand |
-| 6d. Bump celebration | Animation, spoken bump phrases, Settings with mute and phrase list (5.8, 5.12) | Checking bump says a random phrase |
-| 7. Later ideas | Live read-only view for friends, Venmo payouts, other ideas from section 8 | — |
+| 6b-1. Shared database ✅ | Firebase Firestore with anonymous sign-in and offline support; create/join a group by invite link or code; live sync; security rules; Discard game; Group settings; Practice group; backup with the group's data (5.9, 5.13) | Two phones in the same group see each hand within a second or two |
+| 6b-2. Scorer role | One scorer at a time per game; **Take over scoring** with a confirmation | Only the scorer's phone can enter hands; another phone can take over |
+| 6c. Profiles, ending games | Player roster (5.11), End game, auto-end after 24 hours, Past Games screen (read-only) | A finished game shows in Past Games |
+| 6d. Lifetime stats | Stats across games, per roster profile | Stats match a few games added up by hand |
+| 6e. Bump celebration | Animation, spoken bump phrases, Settings with mute and phrase list (5.8, 5.12) | Checking bump says a random phrase |
+| 7. Later | Venmo payouts with a QR code (section 8) | — |
 
 ---
 
 ## 8. Ideas for later
-- **Live view:** the scorekeeper's phone publishes the game; friends open a link and see the score view (read-only). Needs a small free online database (e.g., Firebase or Supabase).
 - **Lifetime stats** across nights: total winnings, hands picked, pick win %, times bumped, times nobody picked, biggest night.
 - Share a screenshot / image of the final scores to the group chat.
 - Record your own voice clips for the bump sound.
@@ -390,7 +418,7 @@ Each phase ends with something you can try on your phone.
 
 ## 9. Open questions
 
-None right now.
+None right now. (Not yet decided, for 6b-2: whether a phone that isn't the scorer can still record payments.)
 
 ## 10. Decisions log
 - Picker alone: +4 / +8 / +12 wins; −8 / −16 / −24 losses (×M). Confirmed.
@@ -424,3 +452,10 @@ None right now.
 - Player profiles: a saved roster (name, nickname, later a Venmo username). Games are started by picking from the roster; players added on the spot are saved to it. Stats follow profiles (v0.11).
 - Backup: one JSON file with all app data and a backup version number; importing replaces all current data after showing what's in the file and asking for confirmation; older backup versions are always upgraded on import (v0.11).
 - Updates: a new version shows a "New version available — tap to update" bar instead of silently staying old (v0.11).
+- Shared group (v0.12): all game data lives in one shared Firestore database for our group. Any phone in the group can view and score; history and stats are shared no matter whose phone was used.
+- Joining (v0.12): a private invite link texted to the group (or its 12-character code typed in). No accounts or passwords: each phone signs in anonymously and joins with the link. The group's code is its ID and the key to it.
+- One scorer at a time per game; anyone can "Take over scoring" with a confirmation (Phase 6b-2). Only one game in progress at a time for the group (v0.12).
+- Practice group (v0.12): a separate group for testing (e.g. used from Safari), so test games never appear in real history or stats. Clearly marked with a purple PRACTICE tag and frame.
+- Discard game (v0.12): throws away the game in progress without saving it, after a confirmation.
+- Import (v0.12): adds a backup's games to the group, never deleting anything and never adding the same game twice (changed from replacing all data). Old phone-only games are offered once for copying into the group.
+- Build plan (v0.12): 6b-1 shared database + invite + live sync; 6b-2 scorer role and take-over; 6c profiles + end game + auto-end + past games; 6d lifetime stats; 6e bump celebration; 7 later (Venmo QR payouts).

@@ -1449,3 +1449,269 @@ h2 {
   cursor: pointer;
   touch-action: manipulation;
 }
+
+/* ---- Groups (SPEC 5.13) ---- */
+
+:root {
+  --practice: #c99bff;
+  --practice-bg: #3a2552;
+}
+
+/* Practice groups: a purple frame around every screen, so they're never confused with the real group. */
+body.practice-mode::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  border: 4px solid var(--practice);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.group-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  font-weight: 700;
+}
+
+.practice-tag {
+  background: var(--practice);
+  color: #1b0f2a;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+}
+
+.group-badge.practice .group-badge-name {
+  color: var(--practice);
+}
+
+.group-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  font-size: 1.1rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.group-button:has(.practice) {
+  border-color: var(--practice);
+  background: var(--practice-bg);
+}
+
+.group-button-hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.start-title .group-button {
+  margin-bottom: 0.25rem;
+}
+
+.start-title h1 {
+  margin-bottom: 1rem;
+}
+
+.sync-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 1.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.sync-dot {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--good);
+}
+
+.sync-line.pending .sync-dot,
+.sync-line.offline .sync-dot {
+  background: var(--accent);
+}
+
+.discard-button {
+  align-self: center;
+  color: var(--danger);
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
+.problem-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  padding: 0.75rem 1rem;
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  border: none;
+  background: var(--danger-bg);
+  color: var(--text);
+  font-size: 0.95rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.legacy-card {
+  border-color: var(--accent);
+}
+
+.legacy-card p {
+  margin-top: 0;
+}
+
+.welcome-screen h1 {
+  font-size: clamp(2rem, 9vw, 3rem);
+  margin-top: 1.5rem;
+}
+
+.welcome-create {
+  display: block;
+  margin: 0 auto;
+}
+
+.join-buttons {
+  margin-top: 0.75rem;
+}
+
+.check-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  margin: 1rem 0;
+  cursor: pointer;
+}
+
+.check-row input {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0.1rem 0 0;
+  flex: none;
+  accent-color: var(--practice);
+}
+
+.check-row span {
+  display: flex;
+  flex-direction: column;
+}
+
+.check-row small {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.join-name {
+  font-size: 1.35rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.join-switch {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.75rem;
+}
+
+.invite-code-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.invite-code {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.2rem, 6.5vw, 1.7rem);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.invite-link {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.invite-buttons {
+  justify-content: stretch;
+}
+
+.invite-note {
+  color: var(--good);
+  margin: 0.75rem 0 0;
+}
+
+.install-steps {
+  margin: 1rem 0 0;
+  padding-left: 1.3rem;
+}
+
+.install-steps li {
+  margin-bottom: 0.6rem;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.group-kind.practice {
+  border-color: var(--practice);
+  background: var(--practice-bg);
+}
+
+.group-kind-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.group-kind .muted {
+  margin-bottom: 0.5rem;
+}
+
+.group-kind .sync-line {
+  margin-bottom: 0;
+}
+
+.rename-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: stretch;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.in-group-screen .button.big {
+  margin-top: 0.5rem;
+}
