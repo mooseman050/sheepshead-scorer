@@ -6,7 +6,8 @@ It's a web app built with [React](https://react.dev), [TypeScript](https://www.t
 and [Vite](https://vite.dev), tested with [Vitest](https://vitest.dev), and published to
 GitHub Pages at <https://mooseman050.github.io/sheepshead-scorer/>.
 
-**Status:** Phase 0 – project setup only. The page just says "Hello Sheepshead".
+**Status:** Phase 1 – the scoring engine (`src/engine/`) is built and tested. The home page
+temporarily shows the SPEC 6.1 example game, calculated by the engine, so the math can be checked.
 
 ## Running it on your computer
 

@@ -1,0 +1,66 @@
+// Data shapes for a game (SPEC section 4).
+// Scores are never stored: they are always calculated from `entries`.
+
+/** A permanent ID for a player. It never changes, even if seats are reordered. */
+export type PlayerId = string
+
+export interface Player {
+  id: PlayerId
+  name: string
+  /** 2-letter nickname shown in the score grid. */
+  nickname: string
+  /** false once the player has left the game (SPEC 3.10). */
+  active: boolean
+}
+
+/** Each player has exactly one role in a hand. Dealer is tracked separately. */
+export type Role = 'picker' | 'partner' | 'defender' | 'sitting'
+
+/** Normal, No Schneider (NS) or Trickless (TL). */
+export type HandResult = 'normal' | 'noSchneider' | 'trickless'
+
+export interface HandEntry {
+  kind: 'hand'
+  handNumber: number
+  dealerId: PlayerId
+  /** Role for every player in the game at the time. A missing player counts as sitting. */
+  roles: Record<PlayerId, Role>
+  result: HandResult
+  /** true = the picker team was bumped (lost). */
+  bump: boolean
+  /** The multiplier this hand was scored at (x1, x2, x3, ...). */
+  multiplier: number
+  /** How many times "Nobody picked" happened before this hand was played. */
+  passes: number
+}
+
+export interface PaymentEntry {
+  kind: 'payment'
+  fromId: PlayerId
+  toId: PlayerId
+  /** Amount in cents, so money math has no rounding errors. $2.00 = 200. */
+  amountCents: number
+}
+
+/** A marker for a player leaving or rejoining. It never changes anyone's score. */
+export interface PlayerStatusEntry {
+  kind: 'leave' | 'rejoin'
+  playerId: PlayerId
+}
+
+export type Entry = HandEntry | PaymentEntry | PlayerStatusEntry
+
+export interface Game {
+  /** ISO date, e.g. "2026-12-03". */
+  date: string
+  /** Players in seat order: seat 1 first. */
+  players: Player[]
+  entries: Entry[]
+  /** Times "Nobody picked" was pressed on the hand being played now. */
+  currentPasses: number
+  /** Scheduled doublers still to come (SPEC 3.7). */
+  doublersLeft: number
+}
+
+/** The answer from a check: either fine, or a plain-English reason why not. */
+export type Check = { ok: true } | { ok: false; reason: string }
