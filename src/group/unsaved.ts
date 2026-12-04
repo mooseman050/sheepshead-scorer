@@ -17,10 +17,10 @@ export interface Outbox {
   mine: Game
 }
 
-/** Changes that were refused because someone else took over scoring. */
+/** Changes the database refused (normally because someone else took over scoring). */
 export interface LostChanges {
-  /** Who is scoring now. */
-  takenBy: string
+  /** Who is scoring now, or null if this phone still is (the game changed some other way). */
+  takenBy: string | null
   /** One line per change, with its details. */
   items: string[]
 }
@@ -69,11 +69,11 @@ export function unsavedItems(mine: Game, base: Game | null, server: Game | null)
 
 /**
  * When the database confirms where things stand (`server`, with nothing
- * waiting to be sent), what to do with the outbox:
+ * waiting to be sent from this phone), what to do with the outbox:
  * - the database has this phone's latest game: done, forget the outbox;
- * - someone else is scoring and the changes aren't there: they were refused,
- *   so list them (`lost`, or null if nothing that matters was refused);
- * - otherwise (still the scorer): forget the outbox.
+ * - otherwise the database refused the changes (someone else took over, or
+ *   the game changed elsewhere in the meantime): list them (`lost`, or null
+ *   if nothing that matters was refused) and forget the outbox.
  */
 export function reconcile(
   outbox: Outbox | null,
@@ -82,10 +82,7 @@ export function reconcile(
 ): { clear: boolean; lost: LostChanges | null } {
   if (!outbox || !myId) return { clear: false, lost: null }
   if (server.game && stableStringify(server.game) === stableStringify(outbox.mine)) return { clear: true, lost: null }
-  if (isMe(server.scorer, myId)) return { clear: true, lost: null }
   const items = unsavedItems(outbox.mine, outbox.base, server.game)
-  return {
-    clear: true,
-    lost: items.length > 0 ? { takenBy: server.scorer?.name ?? 'Someone else', items } : null,
-  }
+  const takenBy = isMe(server.scorer, myId) ? null : (server.scorer?.name ?? 'Someone else')
+  return { clear: true, lost: items.length > 0 ? { takenBy, items } : null }
 }

@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DoublersDialog } from '../components/DoublersDialog'
 import { NumberPad } from '../components/NumberPad'
-import { ViewingBanner } from '../components/ScorerDialogs'
+import { ViewingBanner, type ViewingProps } from '../components/ScorerDialogs'
 import {
   addOneToNextMultiplier,
   canScoreNewHand,
@@ -25,7 +25,6 @@ import {
   type Player,
 } from '../engine'
 import { formatScore, formatScoreChange, type ScoreUnit } from '../format'
-import type { Scorer } from '../group/scorer'
 import { useLongPress } from '../hooks/useLongPress'
 
 interface Props {
@@ -45,7 +44,7 @@ interface Props {
   /** A row to highlight (the hand just edited). The view still opens at the last scored row. */
   focusIndex?: number | null
   /** Set on a phone that isn't scoring: the screen is view-only (SPEC 5.14). */
-  viewing?: { scorer: Scorer | null; onTakeOver: () => void } | null
+  viewing?: ViewingProps | null
 }
 
 /** How long the full name stays up after tapping a nickname, in milliseconds. */
@@ -145,7 +144,7 @@ export function GameScreen({
 
   return (
     <main className={`score-screen${readOnly ? ' viewing' : ''}`}>
-      {viewing && <ViewingBanner scorer={viewing.scorer} onTakeOver={viewing.onTakeOver} />}
+      {viewing && <ViewingBanner {...viewing} />}
       <div className="grid-scroll" ref={scroller}>
         <table className={`score-grid${unit === 'money' ? ' money' : ''}`}>
           <thead>

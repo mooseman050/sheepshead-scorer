@@ -18,6 +18,21 @@ export interface GroupState {
   lastPlayers: Player[] | null
   /** Who is scoring the game in progress (SPEC 5.14). Null = nobody (e.g. a game from before scorers). */
   scorer: Scorer | null
+  /**
+   * The version number of this record: every change must be exactly one more
+   * than what the database has, so a change made on an out-of-date copy (for
+   * example from a phone that was offline) is refused instead of overwriting.
+   * 0 = never saved.
+   */
+  rev: number
+}
+
+/** When the scorer's phone was last seen online (SPEC 5.14). */
+export interface Presence {
+  /** The phone that checked in (it only counts if it's still the scorer). */
+  uid: string
+  /** The database's clock when it last checked in (milliseconds since 1970). */
+  lastSeen: number
 }
 
 /** A finished (or replaced, or imported) game, with its ID in the database. */
@@ -51,6 +66,8 @@ export interface ImportPlan {
 export interface GroupWatcher {
   info: (info: GroupInfo | null) => void
   state: (state: GroupState, sync: SyncStatus) => void
+  /** When the scorer's phone was last seen online. */
+  presence?: (presence: Presence | null) => void
   error: (error: unknown) => void
 }
 
@@ -72,17 +89,26 @@ export interface GroupBackend {
   watchGroup(id: string, watcher: GroupWatcher): () => void
   /**
    * Saves the game in progress (and remembers its players for the next game).
-   * Only the scorer's phone may (the database refuses anyone else).
+   * Only the scorer's phone may, and `rev` must be one more than the
+   * database's version (the database refuses anything else). Works offline:
+   * the change is sent when the phone is back online.
    */
-  saveGame(id: string, game: Game, scorer: Scorer): Promise<void>
+  saveGame(id: string, game: Game, scorer: Scorer, rev: number): Promise<void>
   /** Starts a new game, with this phone as its scorer. `keep` = the old game, moved to past games (or null). */
-  startGame(id: string, fresh: Game, keep: PastGame | null, scorer: Scorer): Promise<void>
-  /** Take over scoring: changes only who's scoring. Any phone in the group may. */
-  setScorer(id: string, scorer: Scorer): Promise<void>
+  startGame(id: string, fresh: Game, keep: PastGame | null, scorer: Scorer, rev: number): Promise<void>
+  /**
+   * Take over scoring, as one database transaction: it needs a live
+   * connection, and only goes through if `expectedUid` (the scorer this phone
+   * showed, or null for nobody) is still the scorer. Fails with code
+   * "unavailable" when offline and "scorer-changed" if someone else took over first.
+   */
+  takeOver(id: string, scorer: Scorer, expectedUid: string | null): Promise<void>
+  /** The scorer's phone checks in ("last seen"), about every 30 seconds while online. */
+  beat(id: string, uid: string): Promise<void>
   /** Throws the game in progress away without saving it anywhere. */
-  discardGame(id: string): Promise<void>
+  discardGame(id: string, rev: number): Promise<void>
   renameGroup(id: string, name: string): Promise<void>
   listPastGames(id: string): Promise<PastGame[]>
   /** `scorer` = this phone, which becomes the scorer if the import sets the game in progress. */
-  applyImport(id: string, plan: ImportPlan, scorer: Scorer | null): Promise<void>
+  applyImport(id: string, plan: ImportPlan, scorer: Scorer | null, rev: number): Promise<void>
 }
