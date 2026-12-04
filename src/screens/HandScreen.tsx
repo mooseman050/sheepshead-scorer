@@ -1,11 +1,14 @@
 // Hand scoring screen (SPEC 5.4): choose roles, result, bump and multiplier,
 // see each player's +/−, then Score. All rules and math come from the engine.
+// Also used to edit a hand that was already scored (SPEC 5.3 "Editing").
 import { useRef, useState, type PointerEvent } from 'react'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { NumberPad } from '../components/NumberPad'
 import {
   addOneToMultiplier,
   checkHand,
   checkMultiplier,
+  editChangesPoints,
   previewHand,
   RESULT_LABELS,
   RESULTS,
@@ -17,7 +20,6 @@ import {
   stepResult,
   togglePartner,
   togglePicker,
-  type Game,
   type HandEntry,
   type Player,
   type PlayerId,
@@ -27,9 +29,12 @@ import { formatChange, formatPoints } from '../format'
 import { useLongPress } from '../hooks/useLongPress'
 
 interface Props {
-  game: Game
-  /** The hand to start from: the engine's defaults for a new hand. */
+  /** The players at the table for this hand, in seat order (`active` = still in the game). */
+  players: Player[]
+  /** The hand to start from: the engine's defaults for a new hand, or the saved hand being edited. */
   initialHand: HandEntry
+  /** Set when editing a hand that was already scored. */
+  editing?: boolean
   /** Each player's score before this hand. */
   scoresBefore: Record<PlayerId, number>
   onScore: (hand: HandEntry) => void
@@ -46,18 +51,19 @@ const ROLE_LABELS: Record<Role, string> = {
 /** How far (in pixels) a finger must slide to count as a swipe. */
 const SWIPE_DISTANCE = 40
 
-export function HandScreen({ game, initialHand, scoresBefore, onScore, onCancel }: Props) {
+export function HandScreen({ players, initialHand, editing = false, scoresBefore, onScore, onCancel }: Props) {
   const [hand, setHand] = useState(initialHand)
   const [menuFor, setMenuFor] = useState<PlayerId | null>(null)
   const [padOpen, setPadOpen] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   // Bumped each time Bump is checked, to restart the shake animation.
   const [shakes, setShakes] = useState(0)
 
   const check = checkHand(hand)
   const preview = previewHand(hand)
   // Players who have left are hidden (SPEC 5.4).
-  const shown = game.players.filter((p) => p.active)
-  const dealer = game.players.find((p) => p.id === hand.dealerId)
+  const shown = players.filter((p) => p.active)
+  const dealer = players.find((p) => p.id === hand.dealerId)
   const menuPlayer = shown.find((p) => p.id === menuFor)
 
   const multiplierPress = useLongPress(
@@ -65,10 +71,16 @@ export function HandScreen({ game, initialHand, scoresBefore, onScore, onCancel 
     () => setHand((h) => addOneToMultiplier(h)),
   )
 
+  function score() {
+    // Changing a saved hand's points recalculates every row after it: ask first.
+    if (editing && editChangesPoints(initialHand, hand)) setConfirming(true)
+    else onScore(hand)
+  }
+
   return (
     <main className="screen hand-screen">
       <header className="hand-header">
-        <h1>Hand {hand.handNumber}</h1>
+        <h1>{editing ? `Edit hand ${hand.handNumber}` : `Hand ${hand.handNumber}`}</h1>
         <span className="muted">Dealer: {dealer?.name}</span>
       </header>
       <p className="muted hint">
@@ -135,7 +147,7 @@ export function HandScreen({ game, initialHand, scoresBefore, onScore, onCancel 
             type="button"
             className="button primary grow"
             disabled={!check.ok}
-            onClick={() => onScore(hand)}
+            onClick={score}
           >
             Score
           </button>
@@ -152,10 +164,20 @@ export function HandScreen({ game, initialHand, scoresBefore, onScore, onCancel 
             setMenuFor(null)
           }}
           onMakeDealer={() => {
-            setHand((h) => setDealer(h, game.players, menuPlayer.id))
+            setHand((h) => setDealer(h, players, menuPlayer.id))
             setMenuFor(null)
           }}
           onClose={() => setMenuFor(null)}
+        />
+      )}
+
+      {confirming && (
+        <ConfirmDialog
+          title={`Change hand #${hand.handNumber}?`}
+          message={`Are you sure you want to change hand #${hand.handNumber}? Scores after it will be recalculated.`}
+          confirmLabel="Change it"
+          onConfirm={() => onScore(hand)}
+          onCancel={() => setConfirming(false)}
         />
       )}
 

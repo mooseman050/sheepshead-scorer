@@ -393,9 +393,8 @@ h2 {
   margin: 0 0 1.25rem;
 }
 
-/* ---- Bottom bar with two rows (game and hand screens) ---- */
+/* ---- Bottom bar with two rows (hand screen) ---- */
 
-.bottom-bar.game-bottom,
 .bottom-bar.hand-bottom {
   flex-direction: column;
   gap: 0.5rem;
@@ -415,46 +414,230 @@ h2 {
   font-weight: 600;
 }
 
-.game-screen {
-  padding-bottom: 12rem;
-}
+/* ---- Score view (SPEC 5.3) ---- */
 
-.section-title {
-  margin: 1.5rem 0 0.5rem;
-}
-
-/* ---- Hands played (temporary list until the Phase 4 grid) ---- */
-
-.hands-played {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* The whole phone screen: grid on top (scrolls), status and buttons below. */
+.score-screen {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  height: 100vh;
+  height: 100dvh;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding-top: env(safe-area-inset-top);
 }
 
-.hand-item {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem 0.6rem;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+/* The grid scrolls both ways inside this box; the header and left columns stay put. */
+.grid-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
-.hand-number {
-  min-width: 1.6rem;
+.score-grid {
+  --num-w: 1.7rem;
+  --code-w: 2.3rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-grid th,
+.score-grid td {
+  padding: 0;
+  text-align: center;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Header row: nicknames, stuck to the top. */
+.score-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+  border-bottom: 2px solid var(--border);
+}
+
+.nick-head {
+  display: block;
+  width: 100%;
+  min-height: 2.6rem;
+  padding: 0 0.15rem;
+  border: none;
+  background: none;
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.score-grid thead th.left-game .nick-head {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+/* Hand number and code: stuck to the left. */
+.score-grid .col-num,
+.score-grid .col-code {
+  position: sticky;
+  z-index: 1;
+  background: var(--bg);
+}
+
+.score-grid .col-num {
+  left: 0;
+  width: var(--num-w);
+  min-width: var(--num-w);
   color: var(--muted);
   font-weight: 700;
-  text-align: right;
 }
 
-.code {
+.score-grid .col-code {
+  left: var(--num-w);
+  width: var(--code-w);
+  min-width: var(--code-w);
+  max-width: var(--code-w);
+  white-space: normal;
+  line-height: 1.05;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--accent);
+  border-right: 2px solid var(--border);
+}
+
+/* The top-left corner sits above everything else when scrolling both ways. */
+.score-grid thead .col-num,
+.score-grid thead .col-code {
+  z-index: 3;
+  background: var(--surface-2);
+}
+
+.score-grid .cell {
+  height: 2.6rem;
+  min-width: 2.2rem;
+  padding: 0 0.1rem;
+  font-weight: 700;
+  border-left: 1px solid var(--bg);
+}
+
+.score-grid .cell sup {
+  font-size: 0.62rem;
+  font-weight: 800;
+  margin-left: 0.05rem;
+  color: var(--accent);
+}
+
+.cell.up {
+  background: var(--good-bg);
+  color: #c9f7da;
+}
+
+.cell.down {
+  background: var(--danger-bg);
+  color: #ffd2d2;
+}
+
+.cell.out {
+  background: #2b2c30;
+  color: #8d9199;
+}
+
+.cell.even {
+  background: var(--surface);
+}
+
+.grid-hand {
+  cursor: pointer;
+}
+
+.grid-hand:active .cell,
+.grid-hand:active .col-num,
+.grid-hand:active .col-code {
+  filter: brightness(1.4);
+}
+
+/* The hand just edited flashes once so you can find it. */
+.score-grid tr.focused .col-num,
+.score-grid tr.focused .col-code {
+  animation: focus-flash 1.6s ease-out;
+}
+
+@keyframes focus-flash {
+  0%, 40% { background: var(--accent); color: var(--accent-text); }
+}
+
+/* Payments: a short line saying who paid whom, above the totals row. */
+.payment-note td {
+  text-align: left;
+  padding: 0.15rem 0 0;
+  border-bottom: none;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--accent);
-  white-space: nowrap;
+}
+
+.payment-note span {
+  position: sticky; /* stays readable when scrolled sideways */
+  left: 0.4rem;
+}
+
+.grid-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+}
+
+/* Tapping a nickname shows the full name for a moment. */
+.name-toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 3rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: 90vw;
+  padding: 0.6rem 1rem;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 2px solid var(--accent);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.6);
+  font-size: 1.1rem;
+}
+
+.score-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.score-footer .status-bar {
+  padding: 0;
+}
+
+.score-footer .bottom-reason {
+  margin: 0;
+}
+
+/* Two buttons now; Nobody picked, Doublers, Points/$ and Payment join them in Phase 5. */
+.score-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.score-buttons .button {
+  min-height: 3rem;
+  padding: 0.4rem;
+  font-size: 1rem;
 }
 
 /* ---- Hand scoring screen ---- */
