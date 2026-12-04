@@ -13,7 +13,7 @@ const base = buildSampleGame()
 /** Offline, Mike scores hand 7 (Nicki picks with Commy, wins NS) and records a payment. */
 const hand7 = nextHand(base, 'NI', 'CO', 'noSchneider', false)
 const mine = recordPayment(recordHand(base, hand7), 'ST', 'NA', 100)
-const state = (game: GroupState['game'], scorer = nacho): GroupState => ({ game, lastPlayers: null, scorer })
+const state = (game: GroupState['game'], scorer = nacho): GroupState => ({ game, lastPlayers: null, scorer, rev: 5 })
 
 describe('the outbox: changes the database hasn’t confirmed', () => {
   it('keeps the first confirmed game as its base until confirmed', () => {

@@ -58,19 +58,24 @@ export interface StateDoc {
   game: Game | null
   lastPlayers: Player[] | null
   scorer: Scorer | null
+  /** The record's version number (see GroupState.rev). */
+  rev: number
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 /**
- * May the phone `uid` change the group's state from `before` (null = nothing
- * saved yet) to `after`? The same rules as firestore.rules:
+ * May the phone `uid` change the group's state from `before` (what the
+ * database has now; null = nothing saved yet) to `after`? The same rules as
+ * firestore.rules. Every change must be exactly one version newer than what
+ * the database has, so nothing made on an out-of-date copy can overwrite. Then:
  * 1. Take over scoring: anyone may change only the scorer, to themselves.
- * 2. The scorer may change anything, as long as they stay the scorer.
+ * 2. The scorer the database has now may change anything, staying the scorer.
  * 3. With no game in progress, anyone may start one (and becomes its scorer).
  */
 export function stateWriteAllowed(before: StateDoc | null, after: StateDoc, uid: string): boolean {
   const meAfter = isScorerRecord(after.scorer) && after.scorer.uid === uid
+  if (after.rev !== (before?.rev ?? 0) + 1) return false
   if (!before) return after.game === null || meAfter
   const onlyScorerChanged = same(before.game, after.game) && same(before.lastPlayers, after.lastPlayers)
   if (onlyScorerChanged && meAfter) return true
@@ -82,6 +87,54 @@ export function stateWriteAllowed(before: StateDoc | null, after: StateDoc, uid:
 /** The error a refused change gives (the same code Firestore uses). */
 export function refused(): Error & { code: string } {
   return Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' })
+}
+
+/** The error when the database can't be reached (the same code Firestore uses). */
+export function unavailable(): Error & { code: string } {
+  return Object.assign(new Error('offline'), { code: 'unavailable' })
+}
+
+/** The error when someone else took over between showing the question and the take-over. */
+export function scorerChanged(): Error & { code: string } {
+  return Object.assign(new Error('Someone else took over scoring.'), { code: 'scorer-changed' })
+}
+
+// ---- Presence: is the scorer's phone online? (SPEC 5.14) ----
+
+/** How often the scorer's phone checks in while online. */
+export const PRESENCE_EVERY_MS = 30_000
+/** Not seen for longer than this = the scorer's phone looks offline. */
+export const OFFLINE_AFTER_MS = 60_000
+
+/**
+ * When the scorer's phone was last seen: its last check-in, if it's from
+ * that phone, or else when it became the scorer or last changed the game.
+ */
+export function scorerLastSeen(scorer: Scorer, presence: { uid: string; lastSeen: number } | null): number {
+  const own = presence && presence.uid === scorer.uid ? presence.lastSeen : 0
+  return Math.max(own, scorer.since, scorer.lastActive)
+}
+
+/** True if the scorer's phone hasn't been seen for over a minute. */
+export function scorerLooksOffline(
+  scorer: Scorer,
+  presence: { uid: string; lastSeen: number } | null,
+  now: number,
+): boolean {
+  return now - scorerLastSeen(scorer, presence) > OFFLINE_AFTER_MS
+}
+
+/** Shown instead of taking over when this phone is offline. */
+export const NEED_CONNECTION = 'You need a connection to take over scoring.'
+
+/** The warning before taking over from a scorer whose phone looks offline (SPEC 5.14). */
+export function offlineWarning(scorer: Scorer, lastSeen: number, now: number): string {
+  return `${scorer.name}’s phone is offline (last seen ${formatAgo(lastSeen, now)}). If you take over, any hands ${scorer.name} enters while offline won’t be saved.`
+}
+
+/** The second question after the offline warning. */
+export function offlineConfirmMessage(scorer: Scorer): string {
+  return `Take over scoring from ${scorer.name}? ${scorer.name}’s phone will switch to view-only when it’s back online, and show what didn’t save.`
 }
 
 /** "just now", "2 min ago", "1 hr ago", "3 days ago". */

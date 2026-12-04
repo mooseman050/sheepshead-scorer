@@ -18,7 +18,8 @@ async function chooseBackend(): Promise<GroupBackend> {
     const { createMemoryBackend } = await import('./group/memoryBackend')
     const backend = createMemoryBackend()
     // For trying the scorer role on a computer: in the browser console,
-    // fakeBackend.otherPhone('x').setScorer(...) pretends another phone took over.
+    // fakeBackend.otherPhone('x').takeOver(...) pretends another phone took over,
+    // and fakeBackend.offline = true / false pretends this phone lost signal.
     ;(window as unknown as { fakeBackend: unknown }).fakeBackend = backend
     return backend
   }

@@ -22,8 +22,19 @@ import {
 import { LostChangesDialog, NoticeDialog, ScorerNameDialog } from './components/ScorerDialogs'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { todayISO, type ScoreUnit } from './format'
-import { isMe, takenOverMessage, takeOverMessage, type Interrupted } from './group/scorer'
-import type { GroupState, ImportPlan, SyncStatus } from './group/types'
+import {
+  isMe,
+  NEED_CONNECTION,
+  offlineConfirmMessage,
+  offlineWarning,
+  scorerLastSeen,
+  scorerLooksOffline,
+  takenOverMessage,
+  takeOverMessage,
+  type Interrupted,
+} from './group/scorer'
+import type { TakeOverResult } from './group/session'
+import type { GroupState, ImportPlan, Presence, SyncStatus } from './group/types'
 import type { LostChanges } from './group/unsaved'
 import { GameScreen } from './screens/GameScreen'
 import { GroupSettingsScreen } from './screens/GroupSettingsScreen'
@@ -45,8 +56,11 @@ export interface GroupActions {
   saveGame: (game: Game) => void
   /** Starts a new game, with this phone as its scorer; the one in progress is kept for Past Games if anything was recorded. */
   startGame: (fresh: Game) => void
-  /** This phone becomes the scorer; the old scorer's phone switches to view-only. */
-  takeOver: () => void
+  /**
+   * This phone becomes the scorer, once the database confirms it (needs a
+   * connection); the old scorer's phone switches to view-only.
+   */
+  takeOver: () => Promise<TakeOverResult>
   /** Saves the name of whoever scores on this phone. */
   setScorerName: (name: string) => void
   /** The list of changes that couldn't be saved was read. */
@@ -72,16 +86,32 @@ interface Props {
   scorerName?: string | null
   /** Changes refused because someone else took over scoring, or null. */
   lost?: LostChanges | null
+  /** When the scorer's phone was last seen online. */
+  presence?: Presence | null
 }
+
+/** How often the "is the scorer online?" check is refreshed on screen. */
+const CLOCK_MS = 15_000
 
 /** Screens that change the game: only the scorer's phone can open them. */
 const SCORER_ONLY: Screen[] = ['hand', 'payment', 'players']
 
-function App({ group, state, sync, actions, onLeaveGroup, myId = null, scorerName = null, lost = null }: Props) {
+function App(props: Props) {
+  const { group, state, sync, actions, onLeaveGroup } = props
+  const { myId = null, scorerName = null, lost = null, presence = null } = props
   const game = state?.game ?? null
   const scorer = state?.scorer ?? null
   /** True on the scorer's phone: only it can change the game (SPEC 5.14). */
   const scoring = !!game && isMe(scorer, myId)
+  /** This phone's clock, refreshed every few seconds (to tell when the scorer's phone goes quiet). */
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), CLOCK_MS)
+    return () => window.clearInterval(t)
+  }, [])
+  /** Live connection to the database (taking over needs one). */
+  const online = sync === 'synced'
+  const scorerOffline = !!scorer && scorerLooksOffline(scorer, presence, now)
   const [screen, setScreen] = useState<Screen>('start')
   /** The entry being edited on the hand screen, or null when scoring a new hand. */
   const [editIndex, setEditIndex] = useState<number | null>(null)
@@ -93,9 +123,14 @@ function App({ group, state, sync, actions, onLeaveGroup, myId = null, scorerNam
   const [unit, setUnit] = useState<ScoreUnit>('points')
   /** Waiting for "Who's scoring on this phone?": what to do once the name is saved. */
   const [nameFor, setNameFor] = useState<{ then: () => void } | null>(null)
-  const [confirmTakeOver, setConfirmTakeOver] = useState(false)
+  /**
+   * Taking over: 'confirm' (scorer online, or nobody scoring), or for a scorer
+   * whose phone looks offline, 'warn' then 'confirm-offline' (SPEC 5.14).
+   */
+  const [takeOverStep, setTakeOverStep] = useState<'confirm' | 'warn' | 'confirm-offline' | null>(null)
+  const [takingOver, setTakingOver] = useState(false)
   /** A short message, e.g. "Nacho took over scoring." */
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ title: string; message: string } | null>(null)
 
   // Someone else took over scoring: this phone switches to view-only right
   // away, says so, and leaves any form that was half filled in (SPEC 5.14).
@@ -110,8 +145,8 @@ function App({ group, state, sync, actions, onLeaveGroup, myId = null, scorerNam
           : screen === 'payment' || screen === 'players'
             ? screen
             : null
-      setNotice(takenOverMessage(scorer, interrupted))
-      setConfirmTakeOver(false)
+      setNotice({ title: 'View-only', message: takenOverMessage(scorer, interrupted) })
+      setTakeOverStep(null)
       if (SCORER_ONLY.includes(screen)) {
         history.replaceState({ screen: 'game' }, '')
         setScreen('game')
@@ -119,6 +154,30 @@ function App({ group, state, sync, actions, onLeaveGroup, myId = null, scorerNam
     }
     wasScoring.current = scoring
   }, [scoring, game, scorer, myId, screen, editIndex])
+
+  /** "Take over scoring" was tapped: needs a connection; warns first if the scorer's phone looks offline. */
+  function startTakeOver() {
+    if (!online) setNotice({ title: 'No connection', message: NEED_CONNECTION })
+    else setTakeOverStep(scorerOffline ? 'warn' : 'confirm')
+  }
+
+  /** Asks the database to make this phone the scorer; only then does it become the scorer. */
+  function takeOver() {
+    setTakeOverStep(null)
+    withScorerName(() => {
+      setTakingOver(true)
+      void actions.takeOver().then((result) => {
+        setTakingOver(false)
+        if (result === 'offline') setNotice({ title: 'No connection', message: NEED_CONNECTION })
+        if (result === 'changed') {
+          setNotice({
+            title: 'Not taken over',
+            message: 'Someone else just took over scoring. Check who’s scoring now, and try again if you need to.',
+          })
+        }
+      })
+    })
+  }
 
   /** Runs `then` once this phone has a scorer name (asks for it the first time). */
   function withScorerName(then: () => void) {
@@ -214,16 +273,31 @@ function App({ group, state, sync, actions, onLeaveGroup, myId = null, scorerNam
 
   const dialogs = (
     <>
-      {confirmTakeOver && game && (
+      {takeOverStep === 'confirm' && game && (
         <ConfirmDialog
           title="Take over scoring?"
           message={takeOverMessage(scorer, Date.now())}
           confirmLabel="Take over"
-          onCancel={() => setConfirmTakeOver(false)}
-          onConfirm={() => {
-            setConfirmTakeOver(false)
-            withScorerName(actions.takeOver)
-          }}
+          onCancel={() => setTakeOverStep(null)}
+          onConfirm={takeOver}
+        />
+      )}
+      {takeOverStep === 'warn' && game && scorer && (
+        <ConfirmDialog
+          title={`${scorer.name}’s phone is offline`}
+          message={offlineWarning(scorer, scorerLastSeen(scorer, presence), Date.now())}
+          confirmLabel="Continue"
+          onCancel={() => setTakeOverStep(null)}
+          onConfirm={() => setTakeOverStep('confirm-offline')}
+        />
+      )}
+      {takeOverStep === 'confirm-offline' && game && scorer && (
+        <ConfirmDialog
+          title="Take over scoring?"
+          message={offlineConfirmMessage(scorer)}
+          confirmLabel="Take over"
+          onCancel={() => setTakeOverStep(null)}
+          onConfirm={takeOver}
         />
       )}
       {nameFor && (
@@ -237,7 +311,7 @@ function App({ group, state, sync, actions, onLeaveGroup, myId = null, scorerNam
           }}
         />
       )}
-      {notice && <NoticeDialog title="View-only" message={notice} onOk={() => setNotice(null)} />}
+      {notice && <NoticeDialog title={notice.title} message={notice.message} onOk={() => setNotice(null)} />}
       {lost && !notice && <LostChangesDialog lost={lost} onOk={actions.dismissLost} />}
     </>
   )
@@ -272,7 +346,9 @@ function App({ group, state, sync, actions, onLeaveGroup, myId = null, scorerNam
       return (
         <GameScreen
           game={game}
-          viewing={scoring ? null : { scorer, onTakeOver: () => setConfirmTakeOver(true) }}
+          viewing={
+          scoring ? null : { scorer, scorerOffline, online, busy: takingOver, onTakeOver: startTakeOver }
+        }
           focusIndex={focusIndex}
           onChange={changeGame}
           unit={unit}

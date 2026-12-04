@@ -15,8 +15,9 @@ one-time setup in the Firebase console, and what the security rules do.
 
 ## Publish the security rules (do this once, and again whenever `firestore.rules` changes)
 
-> **Changed in Phase 6b-2 (scorer role).** Publish the new rules, or no phone will be able
-> to save the game (the old rules refuse the new "who's scoring" details).
+> **Changed again in the "no overwrites" fix (after Phase 6b-2).** Publish the new rules,
+> or no phone will be able to save the game (the old rules refuse the new version
+> number and "last seen" record). Publish them right after the update is live.
 
 Until you do this, the database refuses everything ("production mode"), and the
 app shows: *"The group database refused this phone…"*.
@@ -44,13 +45,23 @@ app shows: *"The group database refused this phone…"*.
   real. Only its **name** can change.
 - **Inside a group you know the code of**, you can read the game in progress and the
   past games, and add past games. (Anyone with the link is trusted: only text it to the group.)
+- **Nothing can be overwritten.** The game in progress has a **version number**.
+  Every change must say "I'm the next version" (one more than what the database has
+  *right now*). If anything changed in between, the change is refused. So a phone
+  that was offline can't send in an old copy of the game and replace newer hands.
 - **Only the scorer's phone can change the game in progress** (hands, payments,
-  players, doublers, multiplier, dealer, Discard). The game records which phone is
-  scoring by that phone's sign-in ID, and the database checks it on every change.
-  Changes from any other phone are refused.
-- **Any phone in the group can take over scoring.** That change is only allowed to
-  touch the "who's scoring" details, and only to make *that* phone the scorer, with a
-  name of 1–24 characters. Nobody can make a different phone the scorer.
+  players, doublers, multiplier, dealer, Discard, New Game). The database checks the
+  scorer **it has stored**, not what the incoming change claims. So once someone has
+  taken over, changes from the old scorer's phone are refused, even ones that were
+  waiting to be sent while it was offline.
+- **Any phone in the group can take over scoring.** That change may only touch the
+  "who's scoring" details (and the version number), only to make *that* phone the
+  scorer, with a name of 1–24 characters. Nobody can make a different phone the scorer.
+  Because it must also be the next version, a take-over that was made on an old copy
+  is refused. The app does it as a **transaction**: it always goes straight to the
+  database and never waits on the phone to be sent later.
+- **"Last seen":** only the phone that is the scorer can write the "last seen" record,
+  and the time in it must be the database's own clock (no faking it).
 - **With no game in progress**, any phone can start one, and it becomes the scorer.
 - A game from before the scorer role (no scorer recorded) can't be changed until
   someone taps **Take over scoring**.
@@ -63,3 +74,5 @@ link, and copy your games over with Export backup / Import backup.
 
 The free plan ("Spark") allows 50,000 reads and 20,000 writes a day, far more than a
 card night uses (each scored hand is one write, plus one read per phone watching).
+The scorer's "last seen" check-in adds about 2 writes a minute, plus a read per
+watching phone: a 5-hour night with 6 phones is roughly 600 writes and 3,600 reads.

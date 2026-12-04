@@ -5,7 +5,10 @@
 //   groups/{groupId}/state/current       game (the game in progress, or null),
 //                                        scorer (who's scoring it: phone ID,
 //                                        name, since, lastActive),
+//                                        rev (version number: each change is +1),
 //                                        lastPlayers, updatedAt
+//   groups/{groupId}/presence/scorer     uid, lastSeen: the scorer's phone checks
+//                                        in about every 30 seconds while online
 //   groups/{groupId}/pastGames/{id}      game, savedAt, source
 // Who may read and write what is set by the security rules in firestore.rules.
 //
@@ -33,14 +36,15 @@ import {
   onSnapshot,
   persistentLocalCache,
   persistentMultipleTabManager,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore'
 import { isGame, isPlayerList } from '../storage'
-import { isScorerRecord } from './scorer'
-import type { GroupBackend, GroupInfo, GroupState, PastGame, SyncStatus } from './types'
+import { isScorerRecord, scorerChanged } from './scorer'
+import type { GroupBackend, GroupInfo, GroupState, PastGame, Presence, SyncStatus } from './types'
 
 /**
  * The web settings from the Firebase console (Project settings → Your apps).
@@ -58,6 +62,8 @@ const FIREBASE_CONFIG = {
 
 /** How long to wait for the internet when creating a group, before giving up. */
 const CREATE_TIMEOUT_MS = 15_000
+/** How long to wait for the database to confirm a take-over, before saying there's no connection. */
+const TAKE_OVER_TIMEOUT_MS = 10_000
 
 function toInfo(snap: DocumentSnapshot): GroupInfo | null {
   if (!snap.exists()) return null
@@ -71,7 +77,17 @@ function toState(snap: DocumentSnapshot): GroupState {
     game: isGame(data.game) ? data.game : null,
     lastPlayers: isPlayerList(data.lastPlayers) ? data.lastPlayers : null,
     scorer: isScorerRecord(data.scorer) ? data.scorer : null,
+    rev: typeof data.rev === 'number' ? data.rev : 0,
   }
+}
+
+function toPresence(snap: DocumentSnapshot): Presence | null {
+  if (!snap.exists()) return null
+  // A check-in that's still on its way has no database time yet: estimate it.
+  const data = snap.data({ serverTimestamps: 'estimate' })
+  const lastSeen = data.lastSeen as { toMillis?: () => number } | undefined
+  if (typeof data.uid !== 'string' || typeof lastSeen?.toMillis !== 'function') return null
+  return { uid: data.uid, lastSeen: lastSeen.toMillis() }
 }
 
 function syncOf(snap: DocumentSnapshot): SyncStatus {
@@ -127,6 +143,7 @@ export function createFirebaseBackend(): GroupBackend {
   const groupRef = (id: string) => doc(firebase().db, 'groups', id)
   const stateRef = (id: string) => doc(firebase().db, 'groups', id, 'state', 'current')
   const pastRef = (id: string, pastId: string) => doc(firebase().db, 'groups', id, 'pastGames', pastId)
+  const presenceRef = (id: string) => doc(firebase().db, 'groups', id, 'presence', 'scorer')
 
   const backend: GroupBackend = {
     signIn() {
@@ -167,6 +184,10 @@ export function createFirebaseBackend(): GroupBackend {
           stops.push(
             onSnapshot(stateRef(id), options, (snap) => watcher.state(toState(snap), syncOf(snap)), watcher.error),
           )
+          if (watcher.presence) {
+            const presence = watcher.presence
+            stops.push(onSnapshot(presenceRef(id), (snap) => presence(toPresence(snap)), watcher.error))
+          }
         },
         (e: unknown) => {
           if (!stopped) watcher.error(e)
@@ -178,25 +199,48 @@ export function createFirebaseBackend(): GroupBackend {
       }
     },
 
-    saveGame(id, game, scorer) {
-      return setDoc(stateRef(id), { game, lastPlayers: game.players, scorer, updatedAt: serverTimestamp() })
+    saveGame(id, game, scorer, rev) {
+      // The security rules refuse this unless `rev` is one more than the
+      // database's version and this phone is the scorer the database has, so
+      // a change made on an out-of-date copy can never overwrite.
+      return setDoc(stateRef(id), { game, lastPlayers: game.players, scorer, rev, updatedAt: serverTimestamp() })
     },
 
-    startGame(id, fresh, keep: PastGame | null, scorer) {
+    startGame(id, fresh, keep: PastGame | null, scorer, rev) {
       // Both changes happen together, or neither does.
       const batch = writeBatch(firebase().db)
       if (keep) batch.set(pastRef(id, keep.id), { game: keep.game, savedAt: serverTimestamp(), source: 'replaced' })
-      batch.set(stateRef(id), { game: fresh, lastPlayers: fresh.players, scorer, updatedAt: serverTimestamp() })
+      batch.set(stateRef(id), { game: fresh, lastPlayers: fresh.players, scorer, rev, updatedAt: serverTimestamp() })
       return batch.commit()
     },
 
-    setScorer(id, scorer) {
-      // Only the scorer changes (the security rules allow any phone in the group to do this).
-      return updateDoc(stateRef(id), { scorer, updatedAt: serverTimestamp() })
+    async takeOver(id, scorer, expectedUid) {
+      await backend.signIn()
+      // A transaction always reads from and writes to the database itself (never
+      // the copy on the phone), so it fails with no connection. It only goes
+      // through if the scorer is still the one this phone showed.
+      await withTimeout(
+        runTransaction(firebase().db, async (tx) => {
+          const current = toState(await tx.get(stateRef(id)))
+          if ((current.scorer?.uid ?? null) !== expectedUid) throw scorerChanged()
+          tx.update(stateRef(id), { scorer, rev: current.rev + 1, updatedAt: serverTimestamp() })
+          tx.set(presenceRef(id), { uid: scorer.uid, lastSeen: serverTimestamp() })
+        }),
+        TAKE_OVER_TIMEOUT_MS,
+        'offline',
+      )
     },
 
-    discardGame(id) {
-      return setDoc(stateRef(id), { game: null, updatedAt: serverTimestamp() }, { mergeFields: ['game', 'updatedAt'] })
+    beat(id, uid) {
+      return setDoc(presenceRef(id), { uid, lastSeen: serverTimestamp() })
+    },
+
+    discardGame(id, rev) {
+      return setDoc(
+        stateRef(id),
+        { game: null, rev, updatedAt: serverTimestamp() },
+        { mergeFields: ['game', 'rev', 'updatedAt'] },
+      )
     },
 
     renameGroup(id, name) {
@@ -214,7 +258,7 @@ export function createFirebaseBackend(): GroupBackend {
       return past
     },
 
-    applyImport(id, plan, scorer) {
+    applyImport(id, plan, scorer, rev) {
       const batch = writeBatch(firebase().db)
       for (const p of plan.addPast) {
         batch.set(pastRef(id, p.id), { game: p.game, savedAt: serverTimestamp(), source: 'imported' })
@@ -224,13 +268,14 @@ export function createFirebaseBackend(): GroupBackend {
           game: plan.setGame,
           lastPlayers: plan.setGame.players,
           scorer,
+          rev,
           updatedAt: serverTimestamp(),
         })
       } else if (plan.setLastPlayers) {
         batch.set(
           stateRef(id),
-          { lastPlayers: plan.setLastPlayers, updatedAt: serverTimestamp() },
-          { mergeFields: ['lastPlayers', 'updatedAt'] },
+          { lastPlayers: plan.setLastPlayers, rev, updatedAt: serverTimestamp() },
+          { mergeFields: ['lastPlayers', 'rev', 'updatedAt'] },
         )
       }
       return batch.commit()

@@ -45,7 +45,7 @@ const noActions: GroupActions = {
   loadData: async () => ({ currentGame: null, lastPlayers: null, pastGames: [] }),
   planImport: async () => ({ setGame: null, setLastPlayers: null, addPast: [], currentToPast: false, alreadyThere: 0 }),
   applyImport: noop,
-  takeOver: noop,
+  takeOver: async () => 'ok',
   setScorerName: noop,
   dismissLost: noop,
 }
@@ -56,7 +56,7 @@ const renderApp = (game: Game | null, group = GROUP, loaded = true, scorer: Scor
     renderToString(
       <App
         group={group}
-        state={loaded ? { game, lastPlayers: null, scorer: game ? scorer : null } : null}
+        state={loaded ? { game, lastPlayers: null, scorer: game ? scorer : null, rev: 1 } : null}
         sync="synced"
         actions={noActions}
         onLeaveGroup={noop}
@@ -565,7 +565,7 @@ describe('one scorer at a time: view-only phones (SPEC 5.14)', () => {
       renderToString(
         <App
           group={GROUP}
-          state={{ game: buildSampleGame(), lastPlayers: null, scorer: NACHO }}
+          state={{ game: buildSampleGame(), lastPlayers: null, scorer: NACHO, rev: 1 }}
           sync="synced"
           actions={noActions}
           onLeaveGroup={noop}
@@ -576,7 +576,7 @@ describe('one scorer at a time: view-only phones (SPEC 5.14)', () => {
       ),
     )
     expect(html).toContain('This change wasn’t saved')
-    expect(html).toContain('Nacho took over scoring while this phone was offline')
+    expect(html).toContain('Nacho took over scoring while this phone was offline, so it couldn’t be saved. Ask Nacho to enter it again:')
     expect(html).toContain('Payment: Steph paid Nacho $1.00')
   })
 
@@ -588,5 +588,47 @@ describe('one scorer at a time: view-only phones (SPEC 5.14)', () => {
     )
     expect(html).toContain('Who’s scoring on this phone')
     expect(html).toContain('value="Mike"')
+  })
+})
+
+describe('take over: connection and presence (SPEC 5.14)', () => {
+  const NACHO = newScorer('nacho-phone', 'Nacho', 0)
+  const banner = (props: { online?: boolean; scorerOffline?: boolean; busy?: boolean }) =>
+    text(
+      renderToString(
+        <GameScreen
+          game={buildSampleGame()}
+          onChange={noop}
+          unit="points"
+          onToggleUnit={noop}
+          onScoreHand={noop}
+          onEditHand={noop}
+          onPayment={noop}
+          onPlayers={noop}
+          onHome={noop}
+          viewing={{ scorer: NACHO, onTakeOver: noop, ...props }}
+        />,
+      ),
+    )
+
+  it('offline: Take over scoring is disabled, with the reason', () => {
+    const html = banner({ online: false })
+    expect(html).toMatch(/<button type="button" class="button take-over" disabled="">Take over scoring/)
+    expect(html).toContain('You need a connection to take over scoring.')
+  })
+
+  it('online: Take over scoring can be tapped, no reason shown', () => {
+    const html = banner({ online: true })
+    expect(html).toMatch(/<button type="button" class="button take-over">Take over scoring/)
+    expect(html).not.toContain('You need a connection')
+  })
+
+  it('the scorer’s phone looks offline: the banner says so', () => {
+    expect(banner({ scorerOffline: true })).toContain('Nacho is scoring<span class="scorer-offline"> · offline</span>')
+    expect(banner({ scorerOffline: false })).not.toContain('· offline')
+  })
+
+  it('waiting for the database to confirm: “Taking over…”', () => {
+    expect(banner({ busy: true })).toContain('Taking over…')
   })
 })

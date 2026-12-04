@@ -192,7 +192,7 @@ export function saveOutbox(groupId: string, outbox: Outbox | null, store = defau
 
 function isLost(v: unknown): v is LostChanges {
   const l = v as LostChanges
-  return !!l && typeof l.takenBy === 'string' && Array.isArray(l.items) && l.items.every((i) => typeof i === 'string')
+  return !!l && (typeof l.takenBy === 'string' || l.takenBy === null) && Array.isArray(l.items) && l.items.every((i) => typeof i === 'string')
 }
 
 export function loadLostChanges(groupId: string, store = defaultStore()): LostChanges | null {

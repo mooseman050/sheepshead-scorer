@@ -1721,18 +1721,34 @@ body.practice-mode::after {
 /* "Viewing · Mike is scoring" at the top of the score view on phones that aren't scoring. */
 .viewing-banner {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   background: var(--partner-bg);
   border-bottom: 2px solid var(--partner);
   font-size: 1rem;
 }
 
+.viewing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .viewing-text {
   min-width: 0;
+}
+
+/* "· offline" after the scorer's name when their phone hasn't been seen for a minute. */
+.scorer-offline {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* "You need a connection to take over scoring." */
+.viewing-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 
 .viewing-banner .take-over {

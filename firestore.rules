@@ -27,7 +27,14 @@ service cloud.firestore {
 
     // Only these fields in the game-in-progress record.
     function stateShape() {
-      return request.resource.data.keys().hasOnly(['game', 'lastPlayers', 'scorer', 'updatedAt']);
+      return request.resource.data.keys().hasOnly(['game', 'lastPlayers', 'scorer', 'rev', 'updatedAt']);
+    }
+
+    // No overwrites: every change must be exactly one version newer than what
+    // the database has NOW. A change made on an out-of-date copy (for example
+    // queued on a phone that was offline while others changed the game) is refused.
+    function nextVersion() {
+      return request.resource.data.get('rev', -1) == resource.data.get('rev', 0) + 1;
     }
 
     function oldGame() {
@@ -38,10 +45,18 @@ service cloud.firestore {
       return request.resource.data.get('game', null);
     }
 
-    // This phone is the scorer now.
+    // This phone is the scorer the database has NOW (not what the change says).
     function iAmScorer() {
       return resource.data.get('scorer', null) != null
         && resource.data.scorer.uid == request.auth.uid;
+    }
+
+    // After this change (including others in the same transaction), the game's scorer is this phone.
+    function scorerAfterIsMe(groupId) {
+      let state = getAfter(/databases/$(database)/documents/groups/$(groupId)/state/current);
+      return state != null
+        && state.data.get('scorer', null) != null
+        && state.data.scorer.uid == request.auth.uid;
     }
 
     // After this change, this phone is the scorer, with a proper scorer record:
@@ -74,23 +89,26 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // The game in progress, who's scoring it, and the last players (SPEC 5.14).
+      // The game in progress, who's scoring it, its version, and the last players (SPEC 5.14).
       // Only the scorer's phone can change the game. Any phone in the group can
-      // take over scoring, which changes only the scorer, to itself.
+      // take over scoring, which changes only the scorer, to itself. Every
+      // change must be the next version, so nothing can be overwritten.
       match /state/{docId} {
         allow read: if signedIn() && groupExists(groupId);
 
         allow create: if signedIn() && groupExists(groupId)
           && docId == 'current'
           && stateShape()
+          && request.resource.data.get('rev', -1) == 1
           && (newGame() == null || iAmNewScorer());
 
         allow update: if signedIn() && groupExists(groupId)
           && docId == 'current'
           && stateShape()
+          && nextVersion()
           && (
-            // 1. Take over scoring: only the scorer changes, and it becomes this phone.
-            (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scorer', 'updatedAt'])
+            // 1. Take over scoring: only the scorer (and version) change, and it becomes this phone.
+            (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scorer', 'rev', 'updatedAt'])
               && iAmNewScorer())
             // 2. The scorer's phone changes the game (and stays the scorer).
             || (iAmScorer() && iAmNewScorer())
@@ -98,6 +116,20 @@ service cloud.firestore {
             || (oldGame() == null && (newGame() == null || iAmNewScorer()))
           );
 
+        allow delete: if false;
+      }
+
+      // When the scorer's phone was last seen online (SPEC 5.14). Only the
+      // phone that is the scorer (after this change, so a take-over can write
+      // it in the same transaction) can check in, with the database's own time.
+      match /presence/{docId} {
+        allow read: if signedIn() && groupExists(groupId);
+        allow create, update: if signedIn() && groupExists(groupId)
+          && docId == 'scorer'
+          && request.resource.data.keys().hasOnly(['uid', 'lastSeen'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.lastSeen == request.time
+          && scorerAfterIsMe(groupId);
         allow delete: if false;
       }
 
