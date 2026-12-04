@@ -1,6 +1,7 @@
 // Decisions about the group's games that aren't scoring rules: which game is
 // kept when a new one starts, and what a backup import adds (SPEC 5.1, 5.9).
 // Plain functions, no database, so they're easy to test.
+import { cleanItem, sortItems, type CelebrationItem } from '../celebration/items'
 import { freeNickname, type Game, type Profile } from '../engine'
 import type { AllData } from '../storage'
 import type { GroupState, ImportPlan, PastGame } from './types'
@@ -73,6 +74,7 @@ export function planImport(
   state: GroupState,
   existing: PastGame[],
   roster: Profile[] = [],
+  celebrations: CelebrationItem[] = [],
 ): ImportPlan {
   // A past game is known by its ID, and by its contents (a game converted to
   // profiles keeps its old ID, but a backup made since has the new contents).
@@ -87,6 +89,14 @@ export function planImport(
     const added = { ...profile, nickname: freeNickname(profile.nickname, all) }
     all.push(added)
     ;(plan.addProfiles ??= []).push(added)
+  }
+
+  // Bump celebration phrases and clips the group doesn't have yet.
+  const haveItems = new Set(celebrations.map((c) => c.id))
+  for (const item of data.celebrations ?? []) {
+    if (haveItems.has(item.id)) continue
+    haveItems.add(item.id)
+    ;(plan.addCelebrations ??= []).push(cleanItem(item))
   }
 
   const addPast = (game: Game) => {
@@ -115,7 +125,7 @@ export function planImport(
 
 /** True if the import would add nothing at all. */
 export function isEmptyImport(plan: ImportPlan): boolean {
-  return !plan.setGame && !plan.setLastPlayers && plan.addPast.length === 0 && !plan.addProfiles?.length
+  return !plan.setGame && !plan.setLastPlayers && plan.addPast.length === 0 && !plan.addProfiles?.length && !plan.addCelebrations?.length
 }
 
 const games = (n: number) => `${n} past game${n === 1 ? '' : 's'}`
@@ -136,6 +146,8 @@ export function describeImportPlan(plan: ImportPlan, groupName: string): string 
   if (plan.addPast.length > 0) parts.push(games(plan.addPast.length))
   const profiles = plan.addProfiles?.length ?? 0
   if (profiles > 0) parts.push(`${profiles} player profile${profiles === 1 ? '' : 's'}`)
+  const bumps = plan.addCelebrations?.length ?? 0
+  if (bumps > 0) parts.push(`${bumps} bump celebration item${bumps === 1 ? '' : 's'}`)
   if (parts.length === 0) parts.push('the players from the last game')
   const note = plan.currentToPast
     ? ` The backup’s game in progress goes to past games, because “${groupName}” already has a game in progress.`
@@ -144,11 +156,17 @@ export function describeImportPlan(plan: ImportPlan, groupName: string): string 
 }
 
 /** The group's data in the shape of a backup file (SPEC 5.9). */
-export function groupBackupData(state: GroupState, past: PastGame[], roster: Profile[] = []): AllData {
+export function groupBackupData(
+  state: GroupState,
+  past: PastGame[],
+  roster: Profile[] = [],
+  celebrations: CelebrationItem[] = [],
+): AllData {
   return {
     currentGame: state.game,
     lastPlayers: state.lastPlayers,
     pastGames: past.map((p) => p.game).sort((a, b) => a.date.localeCompare(b.date)),
     roster: [...roster].sort((a, b) => a.name.localeCompare(b.name)),
+    celebrations: sortItems(celebrations).map(cleanItem),
   }
 }

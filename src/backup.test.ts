@@ -13,6 +13,10 @@ function busyData(): AllData {
     lastPlayers: buildSampleGame().players,
     pastGames: [buildSampleGame()],
     roster: [{ id: 'p1', name: 'Commy', nickname: 'CO', venmo: 'commy-v', archived: false }],
+    celebrations: [
+      { id: 'starter-1', kind: 'phrase', text: 'Damn {picker}! You suck at this game!', createdAt: 1 },
+      { id: 'c-clip', kind: 'clip', name: 'Boo', audio: 'UklGRg==', durationMs: 1200, createdAt: 2 },
+    ],
   }
 }
 
@@ -51,7 +55,7 @@ describe('import backup', () => {
 
   it('describes what’s in it', () => {
     expect(describeBackup(roundTrip(busyData()))).toBe(
-      '1 game in progress (Thu, Dec 3 · 7 players · hand 7), 1 past game, 1 player profile. Backup saved Fri, Dec 4.',
+      '1 game in progress (Thu, Dec 3 · 7 players · hand 7), 1 past game, 1 player profile, 2 bump celebration items. Backup saved Fri, Dec 4.',
     )
     expect(describeBackup(roundTrip(EMPTY))).toBe('No game in progress. Backup saved Fri, Dec 4.')
   })
@@ -97,15 +101,27 @@ describe('import backup', () => {
 
   it('a missing part counts as empty', () => {
     const result = parseBackup(JSON.stringify({ app: 'sheepshead-scorer', backupVersion: 1, savedAt: DEC_4_EVENING.toISOString(), data: {} }))
-    expect(result.ok && result.backup.data).toEqual({ currentGame: null, lastPlayers: null, pastGames: [], roster: [] })
+    expect(result.ok && result.backup.data).toEqual({ currentGame: null, lastPlayers: null, pastGames: [], roster: [], celebrations: [] })
   })
 
   it('a version 1 backup (from before profiles) is upgraded: an empty roster', () => {
     const v1 = { app: 'sheepshead-scorer', backupVersion: 1, savedAt: DEC_4_EVENING.toISOString(), data: { pastGames: [buildSampleGame()] } }
     const result = parseBackup(JSON.stringify(v1))
-    expect(result.ok && result.backup.backupVersion).toBe(2)
+    expect(result.ok && result.backup.backupVersion).toBe(3)
     expect(result.ok && result.backup.data.roster).toEqual([])
+    expect(result.ok && result.backup.data.celebrations).toEqual([])
     expect(result.ok && result.backup.data.pastGames).toHaveLength(1)
+  })
+
+  it('a version 2 backup (from before the bump celebration) is upgraded: an empty list', () => {
+    const v2 = { app: 'sheepshead-scorer', backupVersion: 2, savedAt: DEC_4_EVENING.toISOString(), data: { roster: [] } }
+    const result = parseBackup(JSON.stringify(v2))
+    expect(result.ok && result.backup.data.celebrations).toEqual([])
+  })
+
+  it('a damaged bump celebration list is refused', () => {
+    const bad = createBackup(DEC_4_EVENING, { ...busyData(), celebrations: [{ id: 'x', kind: 'phrase', text: '', createdAt: 1 }] })
+    expect(parseBackup(backupToText(bad)).ok).toBe(false)
   })
 
   it('a damaged roster is refused', () => {

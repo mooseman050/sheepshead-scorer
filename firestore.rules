@@ -174,6 +174,33 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time;
         allow delete: if signedIn() && groupExists(groupId);
       }
+
+      // The bump celebration list (SPEC 5.8): spoken phrases and recorded
+      // clips, shared by the group. Any phone in the group can add, edit and
+      // delete them. A clip is a small sound file stored as text (at most
+      // 160,000 characters, about 10 seconds), so no Cloud Storage is needed.
+      match /celebrations/{itemId} {
+        allow read: if signedIn() && groupExists(groupId);
+        allow create, update: if signedIn() && groupExists(groupId)
+          && itemId.size() > 0 && itemId.size() <= 64
+          && request.resource.data.createdAt is number
+          && request.resource.data.updatedAt == request.time
+          && (
+            (request.resource.data.kind == 'phrase'
+              && request.resource.data.keys().hasOnly(['kind', 'text', 'createdAt', 'updatedAt'])
+              && request.resource.data.text is string
+              && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 200)
+            || (request.resource.data.kind == 'clip'
+              && request.resource.data.keys().hasOnly(['kind', 'name', 'audio', 'durationMs', 'createdAt', 'updatedAt'])
+              && request.resource.data.name is string
+              && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
+              && request.resource.data.audio is string
+              && request.resource.data.audio.size() > 0 && request.resource.data.audio.size() <= 160000
+              && request.resource.data.durationMs is number
+              && request.resource.data.durationMs > 0 && request.resource.data.durationMs <= 10500)
+          );
+        allow delete: if signedIn() && groupExists(groupId);
+      }
     }
 
     // Anything else is closed.

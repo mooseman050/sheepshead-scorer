@@ -2,6 +2,7 @@
 // to the online database. The real backend is Firebase Firestore
 // (firebaseBackend.ts); tests use a pretend one that lives in memory
 // (memoryBackend.ts). Screens never talk to the database directly.
+import type { CelebrationItem } from '../celebration/items'
 import type { Game, Player, Profile } from '../engine'
 import type { Scorer } from './scorer'
 
@@ -79,6 +80,8 @@ export interface ImportPlan {
   alreadyThere: number
   /** Roster profiles added (ones the group doesn't have yet). */
   addProfiles?: Profile[]
+  /** Bump celebration phrases and clips added (ones the group doesn't have yet). */
+  addCelebrations?: CelebrationItem[]
 }
 
 export interface GroupWatcher {
@@ -89,6 +92,8 @@ export interface GroupWatcher {
   presence?: (presence: Presence | null) => void
   /** The roster; `synced` = straight from the database (not only the copy on the phone). */
   roster?: (profiles: Profile[], synced: boolean) => void
+  /** The bump celebration list (SPEC 5.8); `synced` = straight from the database. */
+  celebrations?: (items: CelebrationItem[], synced: boolean) => void
   error: (error: unknown) => void
 }
 
@@ -145,6 +150,9 @@ export interface GroupBackend {
   saveProfile(id: string, profile: Profile): Promise<void>
   /** Deletes a roster profile (only offered for people who never played). */
   deleteProfile(id: string, profileId: string): Promise<void>
+  /** Adds or changes a bump celebration phrase or clip (any phone in the group). */
+  saveCelebration(id: string, item: CelebrationItem): Promise<void>
+  deleteCelebration(id: string, itemId: string): Promise<void>
   renameGroup(id: string, name: string): Promise<void>
   listPastGames(id: string): Promise<PastGame[]>
   /** `scorer` = this phone, which becomes the scorer if the import sets the game in progress. */

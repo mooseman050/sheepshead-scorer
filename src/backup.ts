@@ -2,23 +2,26 @@
 //
 // The file looks like:
 //   { "app": "sheepshead-scorer", "backupVersion": 1, "savedAt": "2026-12-04T21:30:00.000Z",
-//     "data": { "currentGame": …, "lastPlayers": …, "pastGames": [ … ], "roster": [ … ] } }
+//     "data": { "currentGame": …, "lastPlayers": …, "pastGames": [ … ], "roster": [ … ],
+//               "celebrations": [ … ] } }
 //
 // Since Phase 6b-1 the data is the group's (from the shared database), and an
 // import adds to the group instead of replacing anything (see planImport in
 // group/actions.ts). The file format didn't change, so old phone-only backups
 // still import.
 //
-// Version 2 (Phase 6c) added the roster. When the format changes again, raise
+// Version 2 (Phase 6c) added the roster; version 3 (Phase 6d-1) the bump
+// celebration phrases and clips. When the format changes again, raise
 // BACKUP_VERSION and add a step to UPGRADES that turns the old "data" into the
 // new one. Older backups then still import.
+import { isCelebrationList } from './celebration/items'
 import { gameStatus } from './engine'
 import { formatDate } from './format'
 import { type AllData, isGame, isGameList, isPlayerList, isProfileList } from './storage'
 
 export const BACKUP_APP = 'sheepshead-scorer'
-/** 2 (Phase 6c): adds the roster of player profiles. */
-export const BACKUP_VERSION = 2
+/** 2 (Phase 6c): adds the roster of player profiles. 3 (Phase 6d-1): adds the bump celebration list. */
+export const BACKUP_VERSION = 3
 
 export interface BackupFile {
   app: typeof BACKUP_APP
@@ -35,6 +38,8 @@ const UPGRADES: Record<number, (data: Record<string, unknown>) => Record<string,
   // Version 1 had no roster: an empty one. Its games' players are linked to
   // profiles (matched by name) after the import, like any game from before profiles.
   1: (data) => ({ ...data, roster: [] }),
+  // Version 2 had no bump celebration list: an empty one.
+  2: (data) => ({ ...data, celebrations: [] }),
 }
 
 /** Makes a backup of the given data (all of a group's games). */
@@ -87,11 +92,13 @@ export function parseBackup(text: string): ParseResult {
   const lastPlayers = data.lastPlayers ?? null
   const pastGames = data.pastGames ?? []
   const roster = data.roster ?? []
+  const celebrations = data.celebrations ?? []
   if (
     (currentGame !== null && !isGame(currentGame)) ||
     (lastPlayers !== null && !isPlayerList(lastPlayers)) ||
     !isGameList(pastGames) ||
-    !isProfileList(roster)
+    !isProfileList(roster) ||
+    !isCelebrationList(celebrations)
   ) {
     return { ok: false, error: DAMAGED }
   }
@@ -102,7 +109,7 @@ export function parseBackup(text: string): ParseResult {
       app: BACKUP_APP,
       backupVersion: BACKUP_VERSION,
       savedAt: file.savedAt,
-      data: { currentGame, lastPlayers, pastGames, roster },
+      data: { currentGame, lastPlayers, pastGames, roster, celebrations },
     },
   }
 }
@@ -130,5 +137,7 @@ export function describeBackup(backup: BackupFile): string {
   if (pastGames.length > 0) parts.push(`${pastGames.length} past game${pastGames.length === 1 ? '' : 's'}`)
   const roster = backup.data.roster?.length ?? 0
   if (roster > 0) parts.push(`${roster} player profile${roster === 1 ? '' : 's'}`)
+  const bumps = backup.data.celebrations?.length ?? 0
+  if (bumps > 0) parts.push(`${bumps} bump celebration item${bumps === 1 ? '' : 's'}`)
   return `${parts.join(', ')}. Backup saved ${formatDate(localISODate(backup.savedAt))}.`
 }

@@ -7,6 +7,7 @@
 //
 // The screens read a snapshot of it (`getSnapshot`) and are told when it
 // changes (`subscribe`).
+import { sortItems, STARTER_PHRASES, type CelebrationItem } from '../celebration/items'
 import { sameName, type Game, type Profile } from '../engine'
 import { formatDate } from '../format'
 import type { KeyValueStore } from '../storage'
@@ -60,6 +61,8 @@ export interface SessionSnapshot {
   scorerProfileId: string | null
   /** The group's player profiles, or null while they're still loading. */
   roster: Profile[] | null
+  /** The bump celebration list, oldest first, or null while it's still loading (SPEC 5.8). */
+  celebrations: CelebrationItem[] | null
   /** Changes the database refused, kept until read. */
   lost: LostChanges | null
   /** Short messages to show, oldest first. */
@@ -99,6 +102,8 @@ export class GroupSession {
   /** This phone can reach the database right now. */
   private connected = false
   private rosterSynced = false
+  /** The starting phrases were added to an empty list (once per session). */
+  private seeded = false
   /** Past games were checked for players without profiles (once per session, and after an import). */
   private pastConverted = false
   private converting = false
@@ -133,6 +138,7 @@ export class GroupSession {
       scorerName: loadScorerName(this.store),
       scorerProfileId: loadScorerProfile(id, this.store),
       roster: null,
+      celebrations: null,
       lost: loadLostChanges(id, this.store),
       notes: [],
       problem: null,
@@ -234,6 +240,10 @@ export class GroupSession {
         this.set({ roster })
         this.linkScorerProfile()
         this.afterChange()
+      },
+      celebrations: (items, synced) => {
+        this.set({ celebrations: sortItems(items) })
+        if (synced) this.seedCelebrations(items)
       },
       error: this.report,
     })
@@ -548,6 +558,32 @@ export class GroupSession {
     }
   }
 
+  // ---- The bump celebration list (SPEC 5.8) ----
+
+  /**
+   * A group with an empty list (straight from the database, not just the copy
+   * on this phone) gets the starting phrases. They have fixed IDs, so two
+   * phones doing it at once make the same items.
+   */
+  private seedCelebrations(items: CelebrationItem[]) {
+    if (this.seeded || items.length > 0) return
+    this.seeded = true
+    for (const item of STARTER_PHRASES) this.saveCelebration(item)
+  }
+
+  /** Adds or changes a phrase or clip (any phone in the group). */
+  saveCelebration = (item: CelebrationItem) => {
+    const others = (this.snap.celebrations ?? []).filter((c) => c.id !== item.id)
+    this.set({ celebrations: sortItems([...others, item]) })
+    this.backend.saveCelebration(this.id, item).catch(this.report)
+  }
+
+  /** Deletes a phrase or clip. The screens never delete the last one. */
+  deleteCelebration = (itemId: string) => {
+    this.set({ celebrations: (this.snap.celebrations ?? []).filter((c) => c.id !== itemId) })
+    this.backend.deleteCelebration(this.id, itemId).catch(this.report)
+  }
+
   // ---- Actions ----
 
   /** This phone as a brand-new scorer, or null if it isn't signed in yet. */
@@ -665,10 +701,21 @@ export class GroupSession {
   deletePastGame = (pastId: string): Promise<void> => this.backend.deletePastGame(this.id, pastId)
 
   loadData = async (): Promise<AllData> =>
-    groupBackupData(this.current(), await this.backend.listPastGames(this.id), this.snap.roster ?? [])
+    groupBackupData(
+      this.current(),
+      await this.backend.listPastGames(this.id),
+      this.snap.roster ?? [],
+      this.snap.celebrations ?? [],
+    )
 
   planImport = async (data: AllData): Promise<ImportPlan> =>
-    planImport(data, this.current(), await this.backend.listPastGames(this.id), this.snap.roster ?? [])
+    planImport(
+      data,
+      this.current(),
+      await this.backend.listPastGames(this.id),
+      this.snap.roster ?? [],
+      this.snap.celebrations ?? [],
+    )
 
   applyImport = (plan: ImportPlan) => {
     const state = this.current()
@@ -683,6 +730,11 @@ export class GroupSession {
     if (plan.addProfiles?.length) {
       const known = new Set((this.snap.roster ?? []).map((p) => p.id))
       this.set({ roster: [...(this.snap.roster ?? []), ...plan.addProfiles.filter((p) => !known.has(p.id))] })
+    }
+    if (plan.addCelebrations?.length) {
+      const known = new Set((this.snap.celebrations ?? []).map((c) => c.id))
+      const added = plan.addCelebrations.filter((c) => !known.has(c.id))
+      this.set({ celebrations: sortItems([...(this.snap.celebrations ?? []), ...added]) })
     }
     // Imported games from before profiles are converted next.
     this.pastConverted = false

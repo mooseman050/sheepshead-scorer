@@ -61,6 +61,8 @@ const noActions: GroupActions = {
   deletePastGame: async () => {},
   dismissNote: noop,
   dismissLost: noop,
+  saveCelebration: noop,
+  deleteCelebration: noop,
 }
 /** This phone, scoring as Mike (by default the app tests are on the scorer's phone). */
 const MIKE = newScorer('me', 'Mike', 0)
