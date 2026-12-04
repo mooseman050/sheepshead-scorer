@@ -21,6 +21,21 @@ export interface Profile {
   venmo: string
   /** Archived: hidden from the pickers, but kept with all its history. */
   archived: boolean
+  /**
+   * A guest (this game only, SPEC 5.11): plays and scores normally and stays
+   * in that game's history and in "Who owes what", but isn't offered for
+   * future games and is left out of lifetime stats. Missing = not a guest.
+   */
+  guest?: boolean
+}
+
+/** The fields typed into the profile form. */
+export interface ProfileFields {
+  name: string
+  nickname: string
+  venmo?: string
+  /** "Guest (this game only)" instead of "Save to roster". */
+  guest?: boolean
 }
 
 /** Longest Venmo username. */
@@ -48,7 +63,7 @@ export function checkVenmo(venmo: string): Check {
  * `exceptId` = the profile being edited, which may keep its own nickname.
  */
 export function checkProfile(
-  fields: { name: string; nickname: string; venmo?: string },
+  fields: ProfileFields,
   roster: Profile[],
   exceptId?: ProfileId,
 ): Check {
@@ -63,38 +78,60 @@ export function checkProfile(
 }
 
 /** A new profile with tidied fields. */
-export function makeProfile(
-  fields: { name: string; nickname: string; venmo?: string },
-  id: ProfileId = newPlayerId(),
-): Profile {
-  return {
+export function makeProfile(fields: ProfileFields, id: ProfileId = newPlayerId()): Profile {
+  const profile: Profile = {
     id,
     name: cleanName(fields.name),
     nickname: cleanNickname(fields.nickname),
     venmo: cleanVenmo(fields.venmo ?? ''),
     archived: false,
   }
+  if (fields.guest) profile.guest = true
+  return profile
+}
+
+/** True for a guest (this game only). */
+export function isGuest(profile: Profile): boolean {
+  return profile.guest === true
+}
+
+/** A guest added to the roster (SPEC 5.11): same profile, so they keep their history. */
+export function addGuestToRoster(profile: Profile): Profile {
+  const { guest: _guest, ...rest } = profile
+  return rest
+}
+
+/** Guests, A to Z (shown apart from the roster). */
+export function guestProfiles(roster: Profile[]): Profile[] {
+  return roster.filter(isGuest).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Profiles that count in lifetime stats: everyone but guests (SPEC 5.11). */
+export function statsProfiles(roster: Profile[]): Profile[] {
+  return roster.filter((p) => !isGuest(p))
 }
 
 /** A profile with edited name, nickname and Venmo (checked first; throws the reason if not allowed). */
 export function editProfile(
   profile: Profile,
-  fields: { name: string; nickname: string; venmo?: string },
+  fields: ProfileFields,
   roster: Profile[],
 ): Profile {
   const check = checkProfile(fields, roster, profile.id)
   if (!check.ok) throw new Error(check.reason)
-  return { ...makeProfile(fields, profile.id), archived: profile.archived }
+  return { ...makeProfile({ ...fields, guest: profile.guest }, profile.id), archived: profile.archived }
 }
 
-/** Profiles to pick from (not archived), A to Z. */
+/** Profiles to pick from for a game (not archived, not guests), A to Z. */
 export function pickableProfiles(roster: Profile[]): Profile[] {
-  return roster.filter((p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name))
+  return roster.filter((p) => !p.archived && !isGuest(p)).sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** The roster A to Z, archived ones last. */
+/** The roster A to Z, archived ones last. Guests aren't in the roster (see guestProfiles). */
 export function sortedRoster(roster: Profile[]): Profile[] {
-  return [...roster].sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name))
+  return roster
+    .filter((p) => !isGuest(p))
+    .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name))
 }
 
 /** A new player in a game, for a profile. Their ID in the game is the profile's ID. */
@@ -149,7 +186,7 @@ export function sameName(a: string, b: string): boolean {
 /**
  * "Same as last game" (SPEC 5.2): the last game's players as profiles, in
  * their seat order. A player is found by their profile, or by name for games
- * from before profiles. Archived and unknown players are left out.
+ * from before profiles. Archived, guest and unknown players are left out.
  */
 export function profilesFromLastGame(lastPlayers: Player[] | null, roster: Profile[]): Profile[] {
   if (!lastPlayers) return []
@@ -157,8 +194,8 @@ export function profilesFromLastGame(lastPlayers: Player[] | null, roster: Profi
   for (const player of lastPlayers) {
     const profile =
       roster.find((p) => p.id === player.profileId) ??
-      roster.find((p) => !p.archived && sameName(p.name, player.name))
-    if (profile && !profile.archived && !found.includes(profile)) found.push(profile)
+      roster.find((p) => !p.archived && !isGuest(p) && sameName(p.name, player.name))
+    if (profile && !profile.archived && !isGuest(profile) && !found.includes(profile)) found.push(profile)
   }
   return found
 }

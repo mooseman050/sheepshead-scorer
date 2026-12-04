@@ -321,6 +321,12 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
       })
     },
 
+    setBumpCelebration(id, on) {
+      return write(id, (g) => {
+        g.info = { ...g.info, bumpCelebration: on }
+      })
+    },
+
     async listPastGames(id) {
       return [...(view(id) ?? group(id)).past].map(([pastId, p]) => ({
         id: pastId,

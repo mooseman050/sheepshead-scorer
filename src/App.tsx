@@ -5,7 +5,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import {
+  addGuestToRoster,
   currentTotals,
+  isGuest,
   draftNextHand,
   editHand,
   editPayment,
@@ -22,9 +24,10 @@ import {
   type Profile,
 } from './engine'
 import { BumpCelebration } from './components/BumpCelebration'
-import { canCelebrate, pickCelebration, type CelebrationItem } from './celebration/items'
-import { playItem } from './celebration/player'
-import { loadSoundSettings, saveSoundSettings, type SoundSettings } from './celebration/soundSettings'
+import { pickCelebration, type CelebrationItem } from './celebration/items'
+import { playItem, soundUnlocked, unlockSound } from './celebration/player'
+import { audible, loadSoundSettings, saveSoundSettings, type SoundSettings } from './celebration/soundSettings'
+import { handNames } from './celebration/trigger'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { LostChangesDialog, NoticeDialog, ScorerPickerDialog } from './components/ScorerDialogs'
 import { ConfirmDialog } from './components/ConfirmDialog'
@@ -40,7 +43,7 @@ import {
   takeOverMessage,
   type Interrupted,
 } from './group/scorer'
-import type { Note, TakeOverResult } from './group/session'
+import type { BumpEvent, Note, TakeOverResult } from './group/session'
 import type { GroupState, ImportPlan, PastGame, Presence, SyncStatus } from './group/types'
 import type { LostChanges } from './group/unsaved'
 import { FinalScreen } from './screens/FinalScreen'
@@ -134,7 +137,16 @@ interface Props {
   notes?: Note[]
   /** The group's bump celebration list, or null while loading (SPEC 5.8). */
   celebrations?: CelebrationItem[] | null
+  /** The last newly scored bumped hand to celebrate (every phone, SPEC 5.8), or null. */
+  bump?: BumpEvent | null
+  /** The group's "Bump celebration" switch (Group settings). */
+  celebrationOn?: boolean
+  /** Turns the bump celebration on or off for the whole group. */
+  onCelebrationOn?: (on: boolean) => void
 }
+
+/** How long the start screen says "Loading…" before showing its buttons anyway. */
+const LOAD_WAIT_MS = 2_000
 
 /** How often the "is the scorer online?" check is refreshed on screen. */
 const CLOCK_MS = 15_000
@@ -147,6 +159,7 @@ function App(props: Props) {
   const { myId = null, scorerName = null, lost = null, presence = null } = props
   const { roster = [], scorerProfileId = null, notes = [] } = props
   const celebrations = props.celebrations ?? null
+  const { bump = null, celebrationOn = true, onCelebrationOn = () => {} } = props
   // Every name and nickname comes from the player's profile, so renames show everywhere (SPEC 5.11).
   const game = state?.game ? withProfiles(state.game, roster) : null
   const scorer = state?.scorer ?? null
@@ -162,6 +175,16 @@ function App(props: Props) {
   const online = sync === 'synced'
   const scorerOffline = !!scorer && scorerLooksOffline(scorer, presence, now)
   const [screen, setScreen] = useState<Screen>('start')
+  /**
+   * The group's data hasn't arrived after a moment (e.g. a brand-new group,
+   * or a slow connection): show the start screen anyway instead of hanging
+   * on "Loading…" (SPEC 5.1).
+   */
+  const [waited, setWaited] = useState(false)
+  useEffect(() => {
+    const t = window.setTimeout(() => setWaited(true), LOAD_WAIT_MS)
+    return () => window.clearTimeout(t)
+  }, [])
   /** The entry being edited on the hand screen, or null when scoring a new hand. */
   const [editIndex, setEditIndex] = useState<number | null>(null)
   /** The row the score view should scroll to (the hand just edited), or null for the bottom. */
@@ -171,7 +194,7 @@ function App(props: Props) {
   /** The score view shows points or dollars (SPEC 3.8). */
   const [unit, setUnit] = useState<ScoreUnit>('points')
   /** Waiting for "Who's scoring on this phone?": what to do once it's chosen. */
-  const [nameFor, setNameFor] = useState<{ then: () => void } | null>(null)
+  const [nameFor, setNameFor] = useState<{ then: () => void; first: (string | undefined)[] } | null>(null)
   /** The game just ended, for the final totals. */
   const [finalGame, setFinalGame] = useState<Game | null>(null)
   /** The past game being looked at. */
@@ -192,34 +215,49 @@ function App(props: Props) {
   const [sound, setSound] = useState<SoundSettings>(() => loadSoundSettings())
   /** The flash on screen right now, or null. */
   const [celebration, setCelebration] = useState<{ key: number; caption: string } | null>(null)
-  const lastCelebrated = useRef<number | null>(null)
   const lastItemId = useRef<string | null>(null)
   const endCelebration = useCallback(() => setCelebration(null), [])
+  /** This page has had a tap, so it may play sound (phones block it until then). */
+  const [soundReady, setSoundReady] = useState(soundUnlocked)
 
   function changeSound(next: SoundSettings) {
     setSound(next)
     saveSoundSettings(next)
   }
 
-  /**
-   * Bump was checked on the hand screen (only the scorer's phone gets there):
-   * flash, shake, and a random phrase or clip. Not again within 5 seconds (SPEC 5.8).
-   */
-  function celebrate(hand: HandEntry) {
-    const now = Date.now()
-    if (!canCelebrate(lastCelebrated.current, now)) return
-    lastCelebrated.current = now
-    const nameOf = (role: string) => {
-      const id = Object.keys(hand.roles).find((p) => hand.roles[p] === role)
-      return id ? (game?.players.find((p) => p.id === id)?.name ?? null) : null
+  // The first tap anywhere lets this page play sound (SPEC 5.8).
+  useEffect(() => {
+    if (soundReady) return
+    const onTap = () => {
+      unlockSound()
+      setSoundReady(true)
     }
-    const picker = nameOf('picker') ?? 'Picker'
-    const partner = nameOf('partner')
-    const item = pickCelebration(celebrations ?? [], { hasPartner: partner !== null, lastId: lastItemId.current })
+    window.addEventListener('pointerdown', onTap, { capture: true })
+    window.addEventListener('keydown', onTap, { capture: true })
+    return () => {
+      window.removeEventListener('pointerdown', onTap, { capture: true })
+      window.removeEventListener('keydown', onTap, { capture: true })
+    }
+  }, [soundReady])
+
+  /**
+   * A newly scored bumped hand arrived (on every phone with the game open,
+   * the scorer's and the viewers'): flash, shake, and a random phrase or
+   * clip, picked on this phone, at this phone's volume (SPEC 5.8).
+   */
+  const latestSound = useRef(sound)
+  latestSound.current = sound
+  const latestItems = useRef(celebrations)
+  latestItems.current = celebrations
+  useEffect(() => {
+    if (!bump) return
+    const names = handNames(bump.hand, withProfiles(bump.game, roster))
+    const item = pickCelebration(latestItems.current ?? [], { hasPartner: names.partner !== null, lastId: lastItemId.current })
     lastItemId.current = item?.id ?? null
-    const caption = item ? playItem(item, { picker, partner }, sound) : `Damn ${picker}!`
-    setCelebration({ key: now, caption })
-  }
+    const caption = item ? playItem(item, names, latestSound.current) : `Damn ${names.picker}!`
+    setCelebration({ key: bump.key, caption })
+    // Only when a new celebration arrives (its key changes).
+  }, [bump?.key])
 
   /** A short message, e.g. "Nacho took over scoring." */
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null)
@@ -271,10 +309,13 @@ function App(props: Props) {
     })
   }
 
-  /** Runs `then` once this phone's scorer is a roster profile (asks the first time). */
-  function withScorerName(then: () => void) {
+  /**
+   * Runs `then` once this phone's scorer is a roster profile (asks the first
+   * time). `players` = the game's players, offered first.
+   */
+  function withScorerName(then: () => void, players: Player[] = game?.players ?? []) {
     if (scorerName && scorerProfileId && roster.some((p) => p.id === scorerProfileId)) then()
-    else setNameFor({ then })
+    else setNameFor({ then, first: players.map((p) => p.profileId) })
   }
 
   // The Roster needs to know who has played (they can only be archived, never deleted).
@@ -341,12 +382,13 @@ function App(props: Props) {
     withScorerName(() => {
       actions.startGame(startNewGame(players, todayISO()))
       go('game', true)
-    })
+    }, players)
   }
 
   /** Saves a newly scored (or edited) hand and goes back to the score view. */
   function scoreHand(hand: HandEntry) {
     if (!game) return
+    unlockSound() // during the tap, so a bumped hand's celebration can play
     if (editIndex === null) {
       changeGame(recordHand(game, hand))
       setFocusIndex(null)
@@ -426,6 +468,7 @@ function App(props: Props) {
         <ScorerPickerDialog
           roster={roster}
           current={scorerProfileId}
+          first={nameFor.first}
           onCancel={() => setNameFor(null)}
           onCreate={actions.saveProfile}
           onPick={(id) => {
@@ -460,8 +503,17 @@ function App(props: Props) {
     </>
   )
 
+  // Viewers' phones: sound is blocked until the page is tapped, so ask for a tap (SPEC 5.8).
+  const askForTap =
+    !soundReady && !!game && !scoring && celebrationOn && audible(sound) && (screen === 'game' || screen === 'start')
+
   return (
     <>
+      {askForTap && (
+        <button type="button" className="sound-banner" onClick={() => setSoundReady(true)}>
+          Tap to turn on sounds 🔊
+        </button>
+      )}
       {page()}
       {dialogs}
     </>
@@ -491,6 +543,7 @@ function App(props: Props) {
           sound={sound}
           onSound={changeSound}
           sampleNames={{ picker: scorerName ?? names[0] ?? 'Picker', partner: names.find((n) => n !== scorerName) ?? 'Partner' }}
+          groupOn={celebrationOn}
           onDone={() => history.back()}
         />
       )
@@ -534,6 +587,8 @@ function App(props: Props) {
             labels: pastLabels(openPast),
             onBack: () => history.back(),
             onDelete: () => setDeletingPast(openPast),
+            guests: roster.filter((p) => isGuest(p) && pastGame.players.some((pl) => pl.profileId === p.id)),
+            onAddToRoster: (guest) => actions.saveProfile(addGuestToRoster(guest)),
           }}
           onChange={() => {}}
           unit={unit}
@@ -554,9 +609,12 @@ function App(props: Props) {
           scorerName={scorerName}
           scorerProfileId={scorerProfileId}
           roster={roster}
+          gamePlayers={game?.players.map((p) => p.profileId) ?? []}
           onScorerProfile={actions.setScorerProfile}
           onCreateProfile={actions.saveProfile}
           onRename={actions.rename}
+          celebrationOn={celebrationOn}
+          onCelebrationOn={onCelebrationOn}
           onLeaveGroup={onLeaveGroup}
           onDone={() => history.back()}
         />
@@ -592,7 +650,6 @@ function App(props: Props) {
           scoresBefore={scoresBefore}
           onScore={scoreHand}
           onCancel={() => history.back()}
-          onBump={celebrate}
         />
       )
     }
@@ -605,7 +662,6 @@ function App(props: Props) {
           scoresBefore={currentTotals(game)}
           onScore={scoreHand}
           onCancel={() => history.back()}
-          onBump={celebrate}
         />
       )
     }
@@ -636,7 +692,8 @@ function App(props: Props) {
     return (
       <StartScreen
         group={group}
-        loaded={state !== null}
+        loaded={state !== null || waited}
+        checking={state === null}
         sync={sync}
         game={game}
         scorer={scorer}
@@ -654,7 +711,9 @@ function App(props: Props) {
         onGroupSettings={() => go('group')}
         loadData={actions.loadData}
         planImport={actions.planImport}
-        applyImport={(plan) => (plan.setGame ? withScorerName(() => actions.applyImport(plan)) : actions.applyImport(plan))}
+        applyImport={(plan) =>
+          plan.setGame ? withScorerName(() => actions.applyImport(plan), plan.setGame.players) : actions.applyImport(plan)
+        }
       />
     )
   }

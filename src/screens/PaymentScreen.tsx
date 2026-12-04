@@ -8,11 +8,12 @@ import {
   checkPaymentForm,
   formatMoney,
   CENTS_PER_POINT,
+  paymentChoices,
   previewPayment,
+  type PaymentChoice,
   PAYMENT_STEPS_CENTS,
   type Game,
   type PaymentEntry,
-  type Player,
   type PlayerId,
 } from '../engine'
 import { formatChange } from '../format'
@@ -60,12 +61,12 @@ export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel }: P
 
       <section aria-labelledby="from-title">
         <h2 id="from-title">Who pays?</h2>
-        <PlayerPicker players={players} selected={fromId} onPick={pickFrom} />
+        <PlayerPicker choices={paymentChoices(game, 'from', editIndex)} selected={fromId} onPick={pickFrom} />
       </section>
 
       <section aria-labelledby="to-title">
         <h2 id="to-title">Who gets paid?</h2>
-        <PlayerPicker players={players} selected={toId} onPick={pickTo} />
+        <PlayerPicker choices={paymentChoices(game, 'to', editIndex)} selected={toId} onPick={pickTo} />
       </section>
 
       <section aria-labelledby="amount-title">
@@ -170,26 +171,32 @@ export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel }: P
   )
 }
 
+/**
+ * Player buttons: name and score now, always in dollars (whatever Points / $
+ * shows), e.g. "Big P −$7.50". Grayed ones can still be picked (SPEC 5.6).
+ */
 function PlayerPicker({
-  players,
+  choices,
   selected,
   onPick,
 }: {
-  players: Player[]
+  choices: PaymentChoice[]
   selected: PlayerId | null
   onPick: (id: PlayerId) => void
 }) {
   return (
     <div className="player-picker">
-      {players.map((p) => (
+      {choices.map(({ player: p, points, dim }) => (
         <button
           key={p.id}
           type="button"
-          className={`pick-chip${p.active ? '' : ' left-game'}`}
+          className={`pick-chip${p.active ? '' : ' left-game'}${dim ? ' dim' : ''}`}
           aria-pressed={selected === p.id}
           onClick={() => onPick(p.id)}
         >
-          <span className="pick-name">{p.name}</span>
+          <span className="pick-name">
+            {p.name} <span className={`pick-score${points < 0 ? ' down' : points > 0 ? ' up' : ''}`}>{formatMoney(points)}</span>
+          </span>
           <span className="nick small">{p.nickname}</span>
           {!p.active && <span className="pick-left">left</span>}
         </button>

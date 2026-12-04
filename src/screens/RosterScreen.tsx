@@ -1,18 +1,9 @@
 // Roster (SPEC 5.11): the group's player profiles. Add, edit, archive.
 // Anyone in the group can change it, not just the scorer.
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import {
-  checkProfile,
-  cleanNickname,
-  defaultNickname,
-  makeProfile,
-  NAME_MAX_LENGTH,
-  NICKNAME_MAX_LENGTH,
-  sortedRoster,
-  VENMO_MAX_LENGTH,
-  type Profile,
-} from '../engine'
+import { ProfileForm } from '../components/ProfileForm'
+import { addGuestToRoster, guestProfiles, sortedRoster, type Profile } from '../engine'
 
 interface Props {
   roster: Profile[]
@@ -27,6 +18,8 @@ export function RosterScreen({ roster, played, onSave, onDelete, onDone }: Props
   const [editingId, setEditingId] = useState<string | 'new' | null>(null)
   const [deleting, setDeleting] = useState<Profile | null>(null)
   const [showArchived, setShowArchived] = useState(false)
+  const [showGuests, setShowGuests] = useState(false)
+  const guests = guestProfiles(roster)
   const sorted = sortedRoster(roster)
   const active = sorted.filter((p) => !p.archived)
   const archived = sorted.filter((p) => p.archived)
@@ -123,6 +116,34 @@ export function RosterScreen({ roster, played, onSave, onDelete, onDone }: Props
         </section>
       )}
 
+      {guests.length > 0 && (
+        <section>
+          <button type="button" className="button link" onClick={() => setShowGuests((s) => !s)}>
+            {showGuests ? 'Hide' : 'Show'} guests ({guests.length})
+          </button>
+          {showGuests && (
+            <>
+              <p className="muted small-print">
+                Guests played one game. Add one to the roster to offer them for future games; their history stays.
+              </p>
+              <ul className="roster-list">
+                {guests.map((p) => (
+                  <li key={p.id} className="roster-row">
+                    <div className="roster-main">
+                      <span className="nick small">{p.nickname}</span>
+                      <span className="roster-name">{p.name}</span>
+                      <button type="button" className="button" onClick={() => onSave(addGuestToRoster(p))}>
+                        Add to roster
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
       <footer className="bottom-bar">
         <button type="button" className="button primary grow" onClick={onDone}>
           Done
@@ -143,94 +164,5 @@ export function RosterScreen({ roster, played, onSave, onDelete, onDone }: Props
         />
       )}
     </main>
-  )
-}
-
-/** Name, nickname and Venmo username, for a new or existing profile. */
-function ProfileForm({
-  profile,
-  roster,
-  onSave,
-  onCancel,
-}: {
-  profile?: Profile
-  roster: Profile[]
-  onSave: (profile: Profile) => void
-  onCancel: () => void
-}) {
-  const [name, setName] = useState(profile?.name ?? '')
-  const [nickname, setNickname] = useState(profile?.nickname ?? '')
-  const [nickTyped, setNickTyped] = useState(!!profile)
-  const [venmo, setVenmo] = useState(profile?.venmo ?? '')
-  const [problem, setProblem] = useState<string | null>(null)
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    const fields = { name, nickname, venmo }
-    const check = checkProfile(fields, roster, profile?.id)
-    if (!check.ok) return setProblem(check.reason)
-    onSave(profile ? { ...makeProfile(fields, profile.id), archived: profile.archived } : makeProfile(fields))
-  }
-
-  return (
-    <form className="player-form" onSubmit={submit}>
-      <div className="form-fields">
-        <label className="field grow">
-          <span>Name</span>
-          <input
-            value={name}
-            maxLength={NAME_MAX_LENGTH}
-            autoComplete="off"
-            autoCapitalize="words"
-            onChange={(e) => {
-              setName(e.target.value)
-              if (!nickTyped) setNickname(defaultNickname(e.target.value))
-              setProblem(null)
-            }}
-          />
-        </label>
-        <label className="field nick-field">
-          <span>Nickname</span>
-          <input
-            value={nickname}
-            maxLength={NICKNAME_MAX_LENGTH}
-            autoComplete="off"
-            autoCapitalize="characters"
-            onChange={(e) => {
-              setNickname(cleanNickname(e.target.value))
-              setNickTyped(e.target.value !== '')
-              setProblem(null)
-            }}
-          />
-        </label>
-      </div>
-      <label className="field">
-        <span>Venmo username (optional)</span>
-        <input
-          value={venmo}
-          maxLength={VENMO_MAX_LENGTH + 1}
-          autoComplete="off"
-          autoCapitalize="none"
-          placeholder="@username"
-          onChange={(e) => {
-            setVenmo(e.target.value)
-            setProblem(null)
-          }}
-        />
-      </label>
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
-      <div className="form-buttons">
-        <button type="button" className="button" onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className="button primary">
-          {profile ? 'Save' : 'Add'}
-        </button>
-      </div>
-    </form>
   )
 }

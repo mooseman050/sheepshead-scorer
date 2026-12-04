@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.16 · Dec 4, 2026
-**Status:** Phases 0–5, 6a, 6b-1, 6b-2, 6c and 6d-1 done (v0.9 and v0.10 = changes after testing Phase 5; v0.14 = a bug fix after 6b-2). Next: 6d-2 (lifetime stats). This file is the source of truth for the app.
+**Version:** 0.17 · Dec 4, 2026
+**Status:** Phases 0–5, 6a, 6b-1, 6b-2, 6c, 6d-1 and 6d-2 part 1 done (v0.9 and v0.10 = changes after testing Phase 5; v0.14 = a bug fix after 6b-2). Next: 6d-2 part 2 (payments on past games, "Who owes what", new invite links, security), then 6e (lifetime stats). This file is the source of truth for the app.
+
+**Changes in v0.17 (Phase 6d-2 part 1: celebration changes, small fixes, guests):** the bump celebration now plays only **after a bumped hand is saved with Score** (not when the Bump box is tapped, and never when an old hand is edited to bumped), on **every phone in the group that has the game open**, scorer and viewers alike, each picking its own random phrase or clip and using its own volume, boost and mute; only for a newly scored hand arriving live, never when opening a game or scrolling history (5.8). Viewers' phones show a **"Tap to turn on sounds 🔊"** banner until the page is tapped, because phones block sound until then. A group-wide **Bump celebration on/off** switch in Group settings (any phone; separate from each phone's mute) (5.13). The 5-second "not again" rule is gone (no longer needed). Small fixes: the dealer's cell has a **small gold triangle** in its bottom-right corner instead of a superscript `d` (5.3); payment form player buttons show **name and score in dollars**, with players ahead grayed in "Who pays?" and players behind grayed in "Who gets paid?" (still tappable) (5.6); "Who's scoring on this phone?" lists the **current game's players first**, with **Other players…** for the rest (5.14); a group with no games shows **No games yet** after a moment instead of "Loading…" (5.1, 5.7); the join box types **capitals and dashes by itself** (5.13). **Guests:** every brand-new player gets the **full profile form** (name, nickname, optional Venmo) with **Save to roster** (default) or **Guest (this game only)**; guests play and score normally but aren't offered for future games and are left out of lifetime stats; a guest can be **added to the roster** later from the Roster screen or from the past game, keeping their history (5.2, 5.5, 5.11). Security rules allow the switch and the guest mark (5.13).
 
 **Changes in v0.16 (Phase 6d-1, bump celebration; moved ahead of lifetime stats):** checking Bump on the scorer's phone shows a full-screen red-and-gold **flash with a shaking "BUMPED!"** and plays a **random item from the group's celebration list** (5.8). The list is **shared by the group** (in the database) and mixes **spoken phrases** (the phone's voice; `{picker}` and `{partner}` become that hand's names) and **recorded clips** (recorded in the app, up to 10 seconds, squeezed small enough to keep right in the database, no Cloud Storage). It starts with four phrases, including "Damn {picker}! You suck at this game!". New **Settings** screen from the start screen (5.12): add, edit, delete and test-play phrases; record, name, test-play and delete clips (any phone in the group); a **volume slider**, an **Obnoxious boost** switch for clips and a **mute** switch, remembered on each phone, with a note that the app can't go louder than the phone's own volume and tips for iPhone and Android. Only the scorer's phone plays it; checking Bump again within **5 seconds** doesn't replay it. The microphone is only asked for when someone taps Record, after a plain-English explanation. Backups include the list (backup version 3, 5.9). The security rules allow the list (5.13). The mute switch and phrase list planned for "Settings (Phase 6e)" are now done here; the mute switch is per phone, not in backups.
 
@@ -175,18 +177,18 @@ At any time, record "**A pays B $X**":
 
 ## 4. How the data is stored (plain English)
 
-- **Group** (in the shared database): name, and whether it's a **Practice** group. Its ID is a random 12-character code that's also the invite code (5.13). Under it:
+- **Group** (in the shared database): name, whether it's a **Practice** group, and the group's **Bump celebration on/off** switch (missing = on; 5.8). Its ID is a random 12-character code that's also the invite code (5.13). Under it:
   - **Current state:** the one **game in progress** (or none), **who is scoring it** (the scoring phone's ID, their name, when they became scorer, when they last changed anything; 5.14), a **version number** (one higher with every change; a change that isn't exactly the next version is refused, so nothing is ever overwritten), and the **last players** (offered when a new game starts).
   - **Last seen:** which phone checked in as the scorer, and when (the database's clock). Kept apart from the game so check-ins never change its version. The scorer is kept next to the game, not inside it, so taking over never changes the game itself, its backups or Past Games.
   - **Version number and "last changed" time:** the database's own clock when the current state last changed (used for auto-end, 5.1).
   - **Past games:** ended, auto-ended, replaced, imported and "started offline" games, each with how it got there and when it was saved. Each one's ID comes from its contents when it was first saved, so the same game is never stored twice (converting a game to profiles keeps its ID).
-  - **Roster:** one record per player profile: name, nickname, Venmo username (or empty), archived (yes/no) (5.11).
+  - **Roster:** one record per player profile: name, nickname, Venmo username (or empty), archived (yes/no), guest (yes/no) (5.11). Guests are kept here too, marked as guests.
   - **Bump celebration list:** one record per item: a **phrase** (its text) or a **clip** (its name, its sound as text, and its length), with when it was added and saved (5.8).
 - Each phone remembers only **which group it's in** (with the name, to show offline), **which roster profile scores on it** (5.14), and its **celebration volume settings** (5.8).
 
 - **Game:** date, list of players in seat order, list of entries, **passes on the current hand** (how much the current multiplier was raised above its starting value), **scheduled doublers left**, the **chosen next dealer** (only when the scorekeeper picked someone other than the usual next dealer; cleared when a hand is scored), and **started offline** (yes, if it was started on a phone with no connection; 5.7).
 - **Player:** name, nickname (1–4 letters or numbers), active or left, and the **roster profile** they are (5.11). The name and nickname shown always come from the profile, so a rename shows everywhere; the copy in the game is only a fallback.
-- **Profile:** name (up to 24 characters), nickname (1–4 letters or numbers, unique in the roster including archived profiles), Venmo username (optional), archived.
+- **Profile:** name (up to 24 characters), nickname (1–4 letters or numbers, unique among all the group's profiles, archived and guests included), Venmo username (optional), archived, **guest** (this game only; 5.11).
 - **Entry:** a **Hand**, a **Payment**, or a **Leave/Rejoin** marker.
   - Hand: hand number, dealer, each player's role (Picker / Partner / Defender / Sitting), result (Normal / NS / TL), bump (yes/no), multiplier, number of passes before it was played.
   - Payment: who paid, who received, amount.
@@ -199,6 +201,7 @@ At any time, record "**A pays B $X**":
 
 ### 5.1 Start screen
 - **New Game**, **Continue Game** (if one is in progress), **End game** (scorer only, when a game is in progress), **Past Games**, **Roster**, **Settings** (5.12).
+- If the group's data hasn't arrived after **2 seconds** (a brand-new group, or a slow connection), the buttons show anyway with "Still checking with the group for a game in progress…" instead of hanging on "Loading…" (v0.17).
 - Starting a new game asks for confirmation if a game is in progress. If that game has any scored hands, it's kept for Past Games rather than deleted.
 - The game in progress is saved to the group after every change; every phone in the group sees it within a second or two.
 - **Group label** at the top: the group's name (with a purple **PRACTICE** tag for a practice group) and a live/offline line, e.g. "Live: in step with the group" or "Offline: changes are saved on this phone and will sync when you're back online". Tapping it opens Group settings (5.13).
@@ -217,7 +220,7 @@ At any time, record "**A pays B $X**":
 - Everyone starts at 0.
 - **Pick players from the roster** (5.11) by tapping them: seat order = the order they're tapped (tap again to take someone out). Archived profiles aren't shown.
 - **Same as last game** (when there was one): picks the last game's players in their seat order (anyone since archived is left out).
-- **+ New player**: name + nickname (nickname defaults to the first two letters of the name and must be unique in the roster); saved to the roster and picked.
+- **+ New player**: the **full profile form**: name, nickname (defaults to the first two letters of the name and must be unique among the group's profiles), optional Venmo username (never required), and a choice of **Save to roster** (the default) or **Guest (this game only)** (5.11). The new player is picked.
   - Nicknames are 1 to 4 letters or numbers (e.g. `CO`, `BIGP`, `J`, `ST2`), shown in capitals. Names are up to 24 characters.
   - Seat order is changed by dragging a row's ☰ handle, or with ▲ ▼ buttons as a backup; ✕ takes someone out.
 - Requires 5–9 players to start.
@@ -244,7 +247,7 @@ A grid:
 **Cell markers and colors:**
 | Marker | Meaning |
 |---|---|
-| superscript `d` | Dealer |
+| small **gold triangle** filling the cell's bottom-right corner | Dealer (changed in v0.17 from a superscript `d`) |
 | superscript `P` | Picker |
 | superscript `*` | Partner |
 | gray cell | Sitting out (or had left the game at that row) |
@@ -299,7 +302,7 @@ Players listed in seat order, each showing full name, `D` badge if dealing, **sc
 
 **Result controls:**
 - **Result selector:** swipe or tap left/right between **Normal ↔ No Schneider ↔ Trickless**.
-- **Bump checkbox:** tap to check, tap to uncheck. Checking it plays the bump celebration (5.8), and the box gives a quick shake.
+- **Bump checkbox:** tap to check, tap to uncheck. Checking it gives the box a quick shake. The bump celebration plays once the hand is **saved with Score** (5.8), not when the box is tapped.
 - **Multiplier button:** shows the current multiplier (e.g. `x2`); each tap adds one. Press and hold → number pad to type any value (also the way to go back down). It starts at the multiplier shown in the score view's command box. There is no "Nobody picked" button here: passes are entered by tapping the multiplier in the command box (3.6).
 
 **Score preview:** before saving, show each player's +/− for this hand next to their name, so mistakes are caught before they're saved. It updates with every change, and appears once the hand can be scored (one Picker, 5 players in); before that the numbers wouldn't mean anything.
@@ -313,7 +316,7 @@ If disabled, it says why (e.g., "Pick a picker", "6 players are in — mark one 
 After scoring → passes reset to 0; if doublers were left, the count goes down by 1; return to the score view with the new row at the bottom.
 
 ### 5.5 Players view
-- **Add a player** any time by tapping them in the roster (or **+ New player**, which also saves them to the roster); they go to the last seat and start at 0. A game can't have more than 9 players. People already in the game aren't offered.
+- **Add a player** any time by tapping them in the roster (or **+ New player**: the full profile form with **Save to roster** or **Guest (this game only)**, as in 5.2); they go to the last seat and start at 0. A game can't have more than 9 players. People already in the game, guests and archived profiles aren't offered.
 - **Edit** a player's name or nickname: this edits their roster profile, so it changes everywhere, past games included.
 - **Reorder seats** by drag and drop at any time. Past hands are unchanged; future dealer rotation follows the new order.
 - **Leave game** (tap ✎ on the player): asks for confirmation, then marks the player as left (3.10). It does **not** record any payment; settling up is done separately with the **Payment** button. Not allowed if fewer than 5 active players would remain; the reason is shown. The confirmation says their score stays as it is; the reminder to settle up with the **Payment** button only appears if their score isn't 0.
@@ -321,31 +324,37 @@ After scoring → passes reset to 0; if doublers were left, the count goes down 
 
 ### 5.6 Payment form
 From player → To player → amount in dollars. Shows the point change before saving. Every player is listed, including those who left. When editing a payment, it can also be removed.
+- **Player buttons** show the name and current score, **always in dollars and cents** whatever the Points / $ toggle shows, e.g. "Big P −$7.50" (when editing a payment, the score without it). In **Who pays?**, players with a positive score are **grayed out** but can still be picked; in **Who gets paid?**, players with a negative score are. Players at exactly $0.00 are never grayed (v0.17).
 - The amount **starts at what the payer owes**: their negative total in dollars, or $0 if they're not behind. (When editing a payment, what they owed before that payment.)
 - **+$1** and **+$0.25** add that much on every tap. **Full balance** sets the amount to the payer's full amount owed. **Clear** sets it to $0. The amount can also be typed.
 
 ### 5.7 Past games
 Games land here when they're ended (**End game**), auto-ended after 24 hours with no activity (5.1), replaced by a new game, imported from a backup, or started offline while another phone started a different game (below).
+- With no past games it says **No games yet**. If the list hasn't arrived after 2 seconds, it says "No games yet" with "Still checking with the group…" under it rather than hanging on "Loading…"; past games show as soon as they arrive (from the database, or after 5 seconds without an answer, the copy on the phone) (v0.17).
 - **List**, newest first: date, number of hands, players (nicknames), the **biggest winner** and **biggest loser** with points and dollars, e.g. "Biggest winner: Nacho +13 (+$3.25)". Winner and loser count **hands only**, so settling up with payments during the night doesn't hide who won; ties list everyone tied. Labels: **Started offline**, **Ended automatically**, **Imported**.
-- **Opening one** shows its score grid **read-only** (no editing), with **Points / $**, **Back** and **Delete**. Tapping a hand shows its details.
+- **Opening one** shows its score grid **read-only** (no editing), with **Points / $**, **Back** and **Delete**. Tapping a hand shows its details. Each **guest** who played in it is listed with **Add to roster** (5.11).
 - **Delete** asks first: "Delete this past game? This removes it from history and stats for everyone." Any phone in the group can delete.
 - **Games started offline:** a game started on a phone with no connection (and no game in progress on that phone) stays on that phone and is scored there as usual. When the phone is back online it becomes the group's game in progress, if the group still has none. If another phone started a game meanwhile, the offline game goes to Past Games instead and never replaces it ("While this phone was offline, Nacho started another game. The game you started offline (Fri, Dec 4) was saved to Past Games, labeled "Started offline"."). If it was ended (or auto-ended) before the phone got back online, it goes **straight to Past Games** and never becomes the group's game in progress. These games are labeled **Started offline** everywhere.
 
 ### 5.8 Bump celebration (Phase 6d-1)
 A surprise, and deliberately obnoxious.
-- **When:** the bump box is checked on the hand scoring screen (new hand or editing one). Only the **scorer's phone** gets that screen, so only it plays; viewing phones stay quiet.
+- **When (changed in v0.17):** a bumped hand is **saved with Score** (not when the Bump box is tapped). It plays on **every phone in the group that has the game open**, the scorer's and the viewers' alike; each phone picks its own random phrase or clip and uses its own volume, boost and mute.
+  - Only for a **newly scored hand arriving live**: a hand numbered after every hand the phone had already seen, and only one at a time (a phone catching up on several hands at once doesn't play).
+  - Never when an old hand is **edited** to bumped, when a game is **opened**, or when scrolling history; never while the app is in the background, nor in the first 3 seconds after it comes back to the screen (what arrives then is old news).
+  - Not when the group's **Bump celebration** switch is off (Group settings, 5.13).
+- **Sound needs a tap first:** phones block sound until the page has been tapped. On a viewer's phone (game in progress, not scoring, switch on, not muted) a gold **"Tap to turn on sounds 🔊"** banner shows at the top of the start and score screens until the first tap anywhere; that tap lets the page play sound until the app is closed. The scorer's phone gets its tap when Score is tapped.
 - **Flash:** the whole screen flashes red and gold (about 2½ times a second, under the 3-a-second safety limit for flashing screens) with a big shaking **BUMPED!** and the phrase (names filled in) or the clip's name under it. It goes away after 3 seconds, or with a tap. Phones set to reduce motion get a steady screen with no shaking or flashing.
 - **Sound:** one item from the group's **celebration list**, picked at random:
   - **Spoken phrases**, said by the phone's built-in voice. `{picker}` and `{partner}` (capitals don't matter) become that hand's player names, e.g. "Damn {picker}! You suck at this game!" → "Damn Nacho! You suck at this game!". When the picker went alone, phrases with `{partner}` are skipped (if every item has one, `{partner}` becomes "nobody").
   - **Recorded clips**, recorded in the app with the phone's microphone, up to **10 seconds**.
   - The item played last time isn't picked again straight away (when there's another).
-- **Not again within 5 seconds:** unchecking and checking Bump again within 5 seconds doesn't replay the celebration (the box still shakes).
+- The 5-second "not again" rule from v0.16 is gone: the celebration only plays once per newly scored hand.
 - **The list is shared** by the whole group (in the database) and any phone in the group can change it (5.12). A group starts with four phrases: "Damn {picker}! You suck at this game!", "Bumped! {picker}, hand over the money.", "{picker} and {partner}. That was embarrassing.", "Somebody call a doctor. {picker} just got bumped." They're added the first time a phone opens the group with an empty list. The **last item can't be deleted**, so the list never goes empty by accident.
 - **Clip size:** clips are kept right in the database (no Cloud Storage). The app squeezes them: telephone-like quality (11,025 samples a second, one byte each, "µ-law"), silence at the start and end cut, and the loudest part made full volume. 10 seconds is about 110 KB (147,000 characters of text); the database allows up to 160,000 characters. Clips are made from the microphone's raw sound, so a clip recorded on an iPhone plays on Android and the other way round.
 - **Volume** (remembered on each phone, not shared, not in backups):
   - **Volume slider**, 0–100% (starts at 100%).
   - **Obnoxious boost:** recorded clips play louder than normal playback by squashing everything toward full volume (some distortion). Spoken phrases can't be boosted.
-  - **Mute:** no sound on this phone; the flash still happens.
+  - **Mute:** no sound on this phone; the flash still happens. (The group's on/off switch, 5.13, turns off the flash and the sound on every phone.)
   - One line in the app: "The app can't play louder than your phone's own volume, so turn the phone up too."
   - **iPhone:** the side volume buttons set the level for phrases and clips. Silent mode may mute spoken phrases. The slider and boost work on clips; iPhones may ignore the slider for phrases. (Clips are played as an ordinary sound file, not through the Web Audio mixer, which iPhones silence in Silent mode and which ignores the slider there.)
   - **Android:** phrases and clips both use the **Media** volume (press a volume button while the app is open). The slider works on both; boost on clips.
@@ -378,13 +387,14 @@ Reached from the start screen. Works on the **group's** data (v0.12).
   - **Archive** hides a profile from the pickers but keeps their games and stats.
   - **Delete** is only offered for someone who has never played in a game; anyone who has played can only be archived.
   - **Editing** a name or nickname changes it everywhere, including past games (games point to the profile; the name shown always comes from it).
-- A new game is started by **picking players from the roster** (5.2); mid-game additions too (5.5). People added on the spot are saved to the roster.
-- Stats (Phase 6d-2) follow the roster profile, so a player keeps their history across games even if seats change.
+- A new game is started by **picking players from the roster** (5.2); mid-game additions too (5.5). People added on the spot are saved to the roster, or added as guests.
+- **Guests (v0.17):** a brand-new player can be added as **Guest (this game only)** instead of saved to the roster. A guest plays and scores normally, stays in that game's history and in "Who owes what", but isn't offered for future games (not in the pickers or "Same as last game") and is **left out of lifetime stats**. A guest is a profile marked "guest", so their nickname is still taken. The Roster screen lists guests apart (**Show guests**), each with **Add to roster**; a past game lists its guests with **Add to roster** too. Adding a guest to the roster keeps the same profile, so they keep their history.
+- Stats (Phase 6e) follow the roster profile, so a player keeps their history across games even if seats change. Guests aren't counted.
 - The roster is included in backups (5.9).
 - **Converting existing games:** the first time a phone with this version opens a group (each group separately, Practice included), every player in the group's games who has no profile is linked to one, **matched by name** (capitals and extra spaces don't matter, so "commy" and "Commy" are one person). Anyone not in the roster gets a new profile with their name and nickname; if that nickname is already someone else's, a number is added (ST → ST2). Scores don't change. A note says what was converted, e.g. "3 games were linked to player profiles. 7 players were added to the roster: Big P (BP), Commy (CO), …. Nickname changed to keep them unique: Stephen ST → ST2." Past games are converted by whichever phone opens first; the game in progress by the scorer's phone (the only one allowed to change it). Imported games are converted the same way.
 
 ### 5.12 Settings (Phase 6d-1)
-Start screen → **Settings**. One section for now, **Bump celebration** (5.8):
+Start screen → **Settings**. One section for now, **Bump celebration** (5.8). If the group's switch is off, it says so: "The bump celebration is turned off for the whole group. Turn it on in Group settings.":
 - **Mute** switch, **Volume** slider, **Obnoxious boost** switch (this phone only), the one-line note about the phone's own volume, iPhone and Android tips, and **▶ Test a random one**.
 - **Phrases:** each with **▶** (test-play, filled in with names from the roster), **✎** (edit) and **🗑** (delete, with a confirmation: "… is removed for everyone in the group."). **+ Add phrase**. The phrase editor has **+ {picker}**, **+ {partner}** (put the tag where the cursor is) and **▶ Test**. Phrases are 1–200 characters.
 - **Recorded clips:** each shows its name and length, with **▶**, **✎** (rename) and **🗑**. **● Record a clip** → (the microphone explanation, the first time) → recording with a timer ("Recording… 3.2 s / 10 s") and **Stop**; it stops by itself at 10 seconds → **▶ Play**, a name (starts as "Clip 1", "Clip 2" …, up to 40 characters), **Record again**, **Save**. Nothing heard → "The app didn't hear anything. Hold the phone closer and try again."
@@ -392,18 +402,19 @@ Start screen → **Settings**. One section for now, **Bump celebration** (5.8):
 
 ### 5.13 Groups: joining, invite, Practice (Phase 6b-1)
 - **A phone not in a group** opens on a welcome screen: **Join your group** (paste the invite link or type the code; a **Paste** button where the phone allows it) or **Create a group** (name, and a **Practice group** checkbox).
+- **Join box (v0.17):** while typing a code, letters become capitals and a dash goes in by itself after the 4th and 8th characters (e.g. `K7QM-3XWP-9TRB`); Backspace works normally. A pasted code without dashes is tidied the same way and still works; a pasted link (or a text with the link in it) is left as it is.
 - **Group code:** 12 random letters and numbers, shown as `K7QM-3XWP-9TRB`, with look-alike characters left out (no 0/O, 1/I/L). It's the group's ID and the key to it: it can't be guessed.
 - **Invite link:** `https://mooseman050.github.io/sheepshead-scorer/#join=K7QM3XWP9TRB`. The code goes after `#`, so it works on GitHub Pages and never reaches a server. Opening it shows the group's name (with PRACTICE if it is one) and a **Join** button; if the phone is in another group, it says joining switches groups.
 - **iPhone catch:** a texted link opens in Safari, and a home-screen app has separate storage from Safari. So after joining in a browser, the app shows **Copy invite link** and the steps: copy the link → Share → Add to Home Screen → open the app → **Paste** → **Join** (or type the code). On Android the installed app shares Chrome's storage, so it's already in the group.
-- **Group settings** (tap the group label on the start screen): which group this phone is in (real or PRACTICE, plus the live/offline line), rename the group, the code and link with **Share link** and **Copy link**, home-screen steps, and **Leave this group on this phone** (with confirmation; the group's games aren't touched) to switch groups.
+- **Group settings** (tap the group label on the start screen): which group this phone is in (real or PRACTICE, plus the live/offline line), rename the group, the **Bump celebration on/off** switch for the whole group (any phone can change it; v0.17), the code and link with **Share link** and **Copy link**, home-screen steps, and **Leave this group on this phone** (with confirmation; the group's games aren't touched) to switch groups.
 - **Practice group:** a separate group for testing (e.g. kept in Safari while the real group is in the home-screen app). Its games never appear in the real group's history or stats. It's marked everywhere: a purple PRACTICE tag next to its name and a purple frame around every screen. A group can't be switched between practice and real.
-- **Security rules** (`firestore.rules`): a phone must be signed in (anonymously) and know a group's exact code to read or write it; nobody can list or search groups; groups can't be deleted; only the name can be changed. Any phone in the group can add, edit and delete roster profiles (name 1–24 characters, nickname 1–4, Venmo up to 30, with the database's own time) and add, update and delete past games. From v0.16, any phone in the group can add, edit and delete bump celebration items: a phrase of 1–200 characters, or a clip with a name of 1–40 characters, its sound of at most 160,000 characters and a length of at most 10.5 seconds, saved with the database's own time.
+- **Security rules** (`firestore.rules`): a phone must be signed in (anonymously) and know a group's exact code to read or write it; nobody can list or search groups; groups can't be deleted; only the name and the bump celebration switch (yes/no) can be changed. Any phone in the group can add, edit and delete roster profiles (name 1–24 characters, nickname 1–4, Venmo up to 30, guest yes/no, with the database's own time) and add, update and delete past games. From v0.16, any phone in the group can add, edit and delete bump celebration items: a phrase of 1–200 characters, or a clip with a name of 1–40 characters, its sound of at most 160,000 characters and a length of at most 10.5 seconds, saved with the database's own time.
 - **Scorer role:** see 5.14.
 - **Scorer:** Group settings has **Who's scoring on this phone** with the name and **Change** (a pick from the roster, 5.14).
 
 ### 5.14 One scorer at a time (Phase 6b-2)
 - **Who's scoring:** the game in progress records the scorer: that phone's ID (its anonymous sign-in ID), the name typed on it, when it became scorer, and when it last changed anything ("last active"). On iPhone, Safari and the home-screen app count as different phones.
-- **Scorer name:** the first time a phone starts a game, takes over, or imports a game in progress, it asks **"Who's scoring on this phone?"**: tap someone in the roster, or **+ New player** (v0.15; it was a typed name before). The phone remembers the profile (per group); it's changed in Group settings (5.13). The scorer's name follows the profile, so a rename shows with the scorer's next change. A phone that had a typed name is linked to the profile with that name automatically; with no match it asks once.
+- **Scorer name:** the first time a phone starts a game, takes over, or imports a game in progress, it asks **"Who's scoring on this phone?"**: tap someone in the roster, or **+ New player** (v0.15; it was a typed name before). The **game's players are listed first** (the game being started, taken over or imported, or in Group settings the game in progress), with **Other players…** to open the rest of the roster and + New player (v0.17). The phone remembers the profile (per group); it's changed in Group settings (5.13). The scorer's name follows the profile, so a rename shows with the scorer's next change. A phone that had a typed name is linked to the profile with that name automatically; with no match it asks once.
 - **Only the scorer's phone can change the game:** hands (new and edits), payments, players (add, edit, seats, leave, rejoin), Add doublers, the multiplier, the dealer, Discard, and New Game while a game is in progress. Every other phone is **view-only** (5.3).
 - **Starting a new game** (or importing a game in progress when there is none) makes that phone the scorer.
 - **Presence ("last seen"):** while the scorer's phone is online (and the app is open), it checks in about every 30 seconds, and again as soon as the app comes back to the screen. Other phones treat the scorer as **offline** if it hasn't been seen for over a minute (counting from its last check-in, or from when it became scorer or last changed the game if that's later). The viewing banner then says "Viewing · Mike is scoring · offline". Phones that aren't scoring never check in.
@@ -470,13 +481,15 @@ Each phase ends with something you can try on your phone.
 | 6b-2. Scorer role ✅ | One scorer at a time per game; scorer name; view-only mode with hand details; **Take over scoring** with a confirmation; unsaved offline changes listed; security rules (5.14) | Only the scorer's phone can enter hands; another phone can take over |
 | 6c. Profiles, ending games ✅ | Player roster with archive and Venmo username (5.11), picking players from it, converting existing games, End game with final totals, auto-end after 24 hours (also offline, and by any phone for a stale game), games started offline, Past Games screen (read-only, delete), new icon (5.1, 5.7, 5.10) | A finished game shows in Past Games |
 | 6d-1. Bump celebration ✅ | Flash and shake, random spoken phrase or recorded clip from the group's shared list, Settings with the list, volume, boost and mute (5.8, 5.12) | Checking bump flashes and says (or plays) a random item |
-| 6d-2. Lifetime stats | Stats across games, per roster profile | Stats match a few games added up by hand |
+| 6d-2 part 1. Celebration changes, fixes, guests ✅ | Celebration after Score on every phone, sound banner, group on/off switch (5.8); dealer triangle, payment buttons, scorer picker, "No games yet", join box (5.3, 5.6, 5.7, 5.13, 5.14); guests (5.11) | A bumped hand scored on one phone celebrates on another |
+| 6d-2 part 2. Past payments, Who owes what, security | Payments on past games, "Who owes what" tab, new invite links, no new groups from the app, Trash for deleted games, README note | A payment on a past game shows in "Who owes what" |
+| 6e. Lifetime stats | Stats across games, per roster profile (guests left out) | Stats match a few games added up by hand |
 | 7. Later | Venmo payouts with a QR code (section 8) | — |
 
 ---
 
 ## 8. Ideas for later
-- **Lifetime stats** across nights: total winnings, hands picked, pick win %, times bumped, times nobody picked, biggest night.
+- **Lifetime stats** across nights (Phase 6e): total winnings, hands picked, pick win %, times bumped, times nobody picked, biggest night. Guests are left out.
 - Share a screenshot / image of the final scores to the group chat.
 - **Venmo payouts:** each roster profile gets a Venmo username. The payment window shows a **QR code** that the payer scans with their own phone; it opens their Venmo app ready to pay the right person the right amount, using a link like `venmo.com/USERNAME?txn=pay&amount=2.00&note=Sheepshead`.
 
@@ -546,3 +559,13 @@ None right now.
 - Celebration volume (v0.16): volume slider, Obnoxious boost (clips only, louder with distortion) and mute are per phone, not shared and not in backups (changed from a mute setting in backups). The app can't go louder than the phone's own volume and says so.
 - Microphone (v0.16): asked for only when someone taps Record, after a plain-English explanation.
 - Settings (v0.16): a Settings button on the start screen; for now it holds the bump celebration.
+- Bump celebration trigger (v0.17): plays after a bumped hand is saved with Score, on every phone with the game open (scorer and viewers), each with its own random item and volume settings; only for one newly scored hand arriving live (never for edits, opening a game, a phone catching up, the app in the background or just back). Changed from "when the Bump box is checked, scorer's phone only" (v0.16). The 5-second rule went with it.
+- Sound banner (v0.17): viewers' phones show "Tap to turn on sounds 🔊" until the first tap, because phones block sound until a page is tapped. Shown again each time the app is opened (the phone forgets the tap when the app closes).
+- Group-wide Bump celebration switch (v0.17): stored on the group's record; any phone can change it; separate from each phone's mute.
+- Dealer marker (v0.17): a small gold triangle in the dealer cell's bottom-right corner, replacing the superscript `d`.
+- Payment form buttons (v0.17): name plus score in dollars whatever the Points / $ toggle; players unlikely to pay (ahead) or be paid (behind) are grayed but still selectable; exactly 0 is normal.
+- "Who's scoring on this phone?" (v0.17): the game's players first, with Other players… for the rest.
+- Loading (v0.17): the start screen and Past Games stop saying "Loading…" after 2 seconds; Past Games says "No games yet".
+- Join box (v0.17): capitals and dashes typed automatically; pasted links left alone.
+- Guests (v0.17): a profile marked "guest" (in the roster collection, so nicknames stay unique), chosen in the full profile form that every brand-new player gets (name, nickname, optional Venmo). Hidden from pickers and "Same as last game", left out of lifetime stats, kept in history and "Who owes what"; Add to roster keeps the same profile and its history.
+- Build plan (v0.17): Phase 6d-2 became celebration changes, fixes, guests, payments on past games, "Who owes what" and security, in two parts; lifetime stats moved to 6e.

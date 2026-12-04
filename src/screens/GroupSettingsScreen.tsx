@@ -21,9 +21,14 @@ interface Props {
   /** Their roster profile, if chosen. */
   scorerProfileId?: string | null
   roster?: Profile[]
+  /** Profile IDs of the game in progress's players (offered first in "Who's scoring"). */
+  gamePlayers?: (string | undefined)[]
   onScorerProfile?: (profileId: string) => void
   onCreateProfile?: (profile: Profile) => void
   onRename: (name: string) => void
+  /** The group's "Bump celebration" switch (SPEC 5.8): on or off for every phone. */
+  celebrationOn?: boolean
+  onCelebrationOn?: (on: boolean) => void
   onLeaveGroup: () => void
   onDone: () => void
 }
@@ -34,9 +39,12 @@ export function GroupSettingsScreen({
   scorerName = null,
   scorerProfileId = null,
   roster = [],
+  gamePlayers = [],
   onScorerProfile = () => {},
   onCreateProfile = () => {},
   onRename,
+  celebrationOn = true,
+  onCelebrationOn = () => {},
   onLeaveGroup,
   onDone,
 }: Props) {
@@ -94,6 +102,20 @@ export function GroupSettingsScreen({
         </p>
       </section>
 
+      <section className="card" aria-labelledby="bump-switch-title">
+        <h2 id="bump-switch-title">Bump celebration</h2>
+        <label className="check-row">
+          <input type="checkbox" checked={celebrationOn} onChange={(e) => onCelebrationOn(e.target.checked)} />
+          <span>
+            <b>Bump celebration {celebrationOn ? 'on' : 'off'}</b>
+            <small>
+              For the whole group: when a bumped hand is scored, every phone with the game open flashes and plays a
+              phrase or clip. Each phone’s own volume and mute are in Settings.
+            </small>
+          </span>
+        </label>
+      </section>
+
       <InviteCard groupId={group.id} groupName={group.name} />
 
       {!installed && (
@@ -124,6 +146,7 @@ export function GroupSettingsScreen({
         <ScorerPickerDialog
           roster={roster}
           current={scorerProfileId}
+          first={gamePlayers}
           onPick={(id) => {
             onScorerProfile(id)
             setPicking(false)

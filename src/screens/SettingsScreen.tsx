@@ -30,12 +30,14 @@ interface Props {
   onSound: (sound: SoundSettings) => void
   /** Names to fill in when test-playing a phrase. */
   sampleNames: { picker: string; partner: string | null }
+  /** The group's switch (Group settings): false = the celebration is off for everyone. */
+  groupOn?: boolean
   onDone: () => void
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 
-export function SettingsScreen({ items, onSave, onDelete, sound, onSound, sampleNames, onDone }: Props) {
+export function SettingsScreen({ items, onSave, onDelete, sound, onSound, sampleNames, groupOn = true, onDone }: Props) {
   const [editing, setEditing] = useState<PhraseItem | ClipItem | 'new-phrase' | null>(null)
   const [deleting, setDeleting] = useState<CelebrationItem | null>(null)
   const [recording, setRecording] = useState(false)
@@ -70,9 +72,13 @@ export function SettingsScreen({ items, onSave, onDelete, sound, onSound, sample
       <section className="card" aria-labelledby="sound-title">
         <h2 id="sound-title">Bump celebration</h2>
         <p className="muted">
-          Checking Bump on the scorer’s phone flashes the screen and plays a phrase or clip from the list below, picked
-          at random. The list is shared with the whole group; the volume settings are just for this phone.
+          When a bumped hand is scored, every phone with the game open flashes and plays a phrase or clip from the list
+          below, each picking its own at random. The list is shared with the whole group; the volume settings are just
+          for this phone.
         </p>
+        {!groupOn && (
+          <p className="problem">The bump celebration is turned off for the whole group. Turn it on in Group settings.</p>
+        )}
 
         <label className="check-row switch-row">
           <input type="checkbox" checked={sound.mute} onChange={(e) => change({ mute: e.target.checked })} />

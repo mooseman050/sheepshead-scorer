@@ -1,7 +1,6 @@
-// The bump celebration list (SPEC 5.8): names, random pick, the 5-second rule, limits.
+// The bump celebration list (SPEC 5.8): names, random pick, limits.
 import { describe, expect, it } from 'vitest'
 import {
-  canCelebrate,
   checkItem,
   fillPhrase,
   isCelebrationItem,
@@ -74,12 +73,6 @@ describe('picking one at random', () => {
   it('an empty list gives nothing', () => {
     expect(pickCelebration([], { hasPartner: true })).toBeNull()
   })
-})
-
-describe('not again within a few seconds', () => {
-  it('first time always', () => expect(canCelebrate(null, 1000)).toBe(true))
-  it('unchecked and checked again 2 seconds later: no', () => expect(canCelebrate(1000, 3000)).toBe(false))
-  it('5 seconds later: yes', () => expect(canCelebrate(1000, 6000)).toBe(true))
 })
 
 describe('checking items (same limits as the security rules)', () => {

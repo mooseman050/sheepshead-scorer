@@ -89,10 +89,12 @@ service cloud.firestore {
         && goodName(request.resource.data.name)
         && request.resource.data.practice is bool;
 
-      // Only the name can change; a group can't be turned into (or out of) Practice.
+      // Only the name and the bump celebration switch (SPEC 5.8) can change;
+      // a group can't be turned into (or out of) Practice.
       allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
-        && goodName(request.resource.data.name);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'bumpCelebration'])
+        && goodName(request.resource.data.name)
+        && request.resource.data.get('bumpCelebration', true) is bool;
 
       allow delete: if false;
 
@@ -157,20 +159,22 @@ service cloud.firestore {
         allow delete: if signedIn() && groupExists(groupId);
       }
 
-      // The roster of player profiles (SPEC 5.11). Any phone in the group can
-      // add and edit profiles. Deleting is for people who never played (the
-      // app only offers it then); everyone else is archived instead.
+      // The roster of player profiles (SPEC 5.11), guests included (marked
+      // guest: true). Any phone in the group can add and edit profiles.
+      // Deleting is for people who never played (the app only offers it
+      // then); everyone else is archived instead.
       match /roster/{profileId} {
         allow read: if signedIn() && groupExists(groupId);
         allow create, update: if signedIn() && groupExists(groupId)
           && profileId.size() > 0 && profileId.size() <= 64
-          && request.resource.data.keys().hasOnly(['name', 'nickname', 'venmo', 'archived', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['name', 'nickname', 'venmo', 'archived', 'guest', 'updatedAt'])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 24
           && request.resource.data.nickname is string
           && request.resource.data.nickname.size() > 0 && request.resource.data.nickname.size() <= 4
           && request.resource.data.venmo is string && request.resource.data.venmo.size() <= 30
           && request.resource.data.archived is bool
+          && request.resource.data.get('guest', false) is bool
           && request.resource.data.updatedAt == request.time;
         allow delete: if signedIn() && groupExists(groupId);
       }

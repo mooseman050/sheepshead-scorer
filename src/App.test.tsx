@@ -36,7 +36,8 @@ import { SetupScreen } from './screens/SetupScreen'
 import { FinalScreen } from './screens/FinalScreen'
 import { newestFirst, PastGameLine } from './screens/PastGamesScreen'
 import { RosterScreen } from './screens/RosterScreen'
-import { ScorerPickerDialog } from './components/ScorerDialogs'
+import { ScorerPickerDialog, scorerFirstChoices } from './components/ScorerDialogs'
+import { ProfileForm } from './components/ProfileForm'
 
 const noop = () => {}
 const text = (html: string) => html.replace(/<!-- -->/g, '')
@@ -272,7 +273,7 @@ describe('score view', () => {
     expect(html).toContain('aria-label="Hand 3. Tap to edit."')
     expect(html).toContain('<td class="col-code">x2 NS</td>')
     expect(html).toContain('<td class="cell up">8<sup>P</sup></td>')
-    expect(html).toContain('<td class="cell out">−5<sup>d</sup></td>')
+    expect(html).toContain('<td class="cell out dealer">−5<span class="visually-hidden"> (dealer)</span></td>')
     // Hand 5: Big P alone, bumped at x3: −27, red, P.
     expect(html).toContain('<td class="col-code">x3 B</td>')
     expect(html).toContain('<td class="cell down">−27<sup>P</sup></td>')
@@ -795,5 +796,45 @@ describe('Phase 6c: profiles, End game, Past Games', () => {
     expect(html).toContain('Who’s scoring on this phone?')
     expect(html).toContain('Nacho')
     expect(html).toContain('+ New player')
+  })
+
+  it('"Who’s scoring on this phone?": the game’s players first, then “Other players…” for everyone else', () => {
+    const first = ['NA', 'NI', undefined, 'not-in-roster']
+    expect(scorerFirstChoices(ROSTER, first).map((p) => p.name)).toEqual(['Nacho', 'Nicki'])
+    const html = text(renderToString(<ScorerPickerDialog roster={ROSTER} first={first} onPick={noop} onCreate={noop} onCancel={noop} />))
+    expect(html).toContain('Players in this game:')
+    expect(html).toContain('Nacho')
+    expect(html).toContain('Other players…')
+    expect(html).not.toContain('Commy')
+    expect(html).not.toContain('+ New player')
+  })
+
+  it('the new player form: name, nickname, optional Venmo, and “Save to roster” or “Guest (this game only)”', () => {
+    const html = text(renderToString(<ProfileForm roster={ROSTER} allowGuest onSave={noop} onCancel={noop} />))
+    expect(html).toContain('Venmo username (optional)')
+    expect(html).toContain('Save to roster')
+    expect(html).toContain('Guest (this game only)')
+    // Editing someone in the Roster doesn't offer it.
+    expect(text(renderToString(<ProfileForm roster={ROSTER} profile={ROSTER[0]} onSave={noop} onCancel={noop} />))).not.toContain('Guest')
+  })
+
+  it('roster: guests are kept apart, with “Add to roster”', () => {
+    const guest = { id: 'JO', name: 'Joe', nickname: 'JO', venmo: '', archived: false, guest: true }
+    const html = text(renderToString(<RosterScreen roster={[...ROSTER, guest]} played={new Set()} onSave={noop} onDelete={noop} onDone={noop} />))
+    expect(html).toContain('Show guests (1)')
+    expect(html).not.toContain('Joe')
+  })
+})
+
+describe('bump celebration: sound banner on viewers’ phones (SPEC 5.8)', () => {
+  const OTHER = newScorer('someone-else', 'Nacho', 0)
+  it('a phone viewing a game in progress asks for a tap to turn on sounds', () => {
+    expect(renderApp(buildSampleGame(), GROUP, true, OTHER)).toContain('Tap to turn on sounds 🔊')
+  })
+  it('the scorer’s phone doesn’t (it gets its tap when Score is tapped)', () => {
+    expect(renderApp(buildSampleGame(), GROUP, true, newScorer('me', 'Mike', 0))).not.toContain('Tap to turn on sounds')
+  })
+  it('no game in progress: no banner', () => {
+    expect(renderApp(null)).not.toContain('Tap to turn on sounds')
   })
 })

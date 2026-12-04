@@ -94,3 +94,87 @@ describe('backups with the list', () => {
     expect(planImport(data, empty, [], [], [phrase, clip]).addCelebrations).toBeUndefined()
   })
 })
+
+// ---- When it plays (SPEC 5.8): every phone, only for a newly scored bumped hand ----
+
+import { editHand, recordHand, startNewGame, type Game } from '../engine'
+import { nextHand, SAMPLE_PLAYERS } from '../engine/sampleGame'
+
+describe('bump celebration on every phone', () => {
+  const gameOf = (s: GroupSession): Game => s.getSnapshot().state!.game!
+  const scoreBumped = (s: GroupSession, bump: boolean) => {
+    const g = gameOf(s)
+    s.saveGame(recordHand(g, nextHand(g, 'NI', 'ST', 'normal', bump)))
+  }
+  const key = (s: GroupSession) => s.getSnapshot().bump?.key ?? 0
+
+  it('a bumped hand saved on the scorer’s phone plays on the scorer’s phone and the viewer’s', async () => {
+    const { A, B } = await twoPhones()
+    A.startGame(startNewGame(SAMPLE_PLAYERS, '2026-12-04'))
+    await settle()
+    scoreBumped(A, true)
+    await settle()
+    expect(key(A)).toBe(1)
+    expect(key(B)).toBe(1)
+    expect(B.getSnapshot().bump?.hand.handNumber).toBe(1)
+    expect(B.getSnapshot().bump?.game.players.length).toBe(7)
+  })
+
+  it('a hand that wasn’t bumped, and editing an old hand to bumped, play nowhere', async () => {
+    const { A, B } = await twoPhones()
+    A.startGame(startNewGame(SAMPLE_PLAYERS, '2026-12-04'))
+    scoreBumped(A, false)
+    await settle()
+    const g = gameOf(A)
+    const hand = g.entries[0]
+    if (hand.kind !== 'hand') throw new Error('expected a hand')
+    A.saveGame(editHand(g, 0, { ...hand, bump: true }))
+    await settle()
+    expect(key(A)).toBe(0)
+    expect(key(B)).toBe(0)
+  })
+
+  it('a phone that opens the game later doesn’t play for hands scored before', async () => {
+    const { a, A } = await twoPhones()
+    A.startGame(startNewGame(SAMPLE_PLAYERS, '2026-12-04'))
+    scoreBumped(A, true)
+    await settle()
+    const late = new GroupSession(a.otherPhone('phone-C'), ID, INFO, { store: memoryStore(), timers: false })
+    late.start()
+    await settle()
+    expect(gameOf(late).entries.length).toBe(1)
+    expect(key(late)).toBe(0)
+  })
+
+  it('the group switch turns it off on every phone, and on again', async () => {
+    const { A, B } = await twoPhones()
+    A.startGame(startNewGame(SAMPLE_PLAYERS, '2026-12-04'))
+    B.setBumpCelebration(false)
+    await settle()
+    expect(A.getSnapshot().info.bumpCelebration).toBe(false)
+    scoreBumped(A, true)
+    await settle()
+    expect(key(A)).toBe(0)
+    expect(key(B)).toBe(0)
+    A.setBumpCelebration(true)
+    await settle()
+    scoreBumped(A, true)
+    await settle()
+    expect(key(B)).toBe(1)
+  })
+
+  it('not on a phone with the app in the background', async () => {
+    const a = createMemoryBackend('phone-A')
+    await a.createGroup(ID, INFO)
+    const A = new GroupSession(a, ID, INFO, { store: memoryStore(), timers: false })
+    const B = new GroupSession(a.otherPhone('phone-B'), ID, INFO, { store: memoryStore(), timers: false, hidden: () => true })
+    A.start()
+    B.start()
+    await settle()
+    A.startGame(startNewGame(SAMPLE_PLAYERS, '2026-12-04'))
+    scoreBumped(A, true)
+    await settle()
+    expect(key(A)).toBe(1)
+    expect(key(B)).toBe(0)
+  })
+})

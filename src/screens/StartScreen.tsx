@@ -14,6 +14,8 @@ interface Props {
   group: Membership
   /** False until the group's data has arrived (the first time on a phone). */
   loaded: boolean
+  /** Shown anyway while the group's data is still on its way: say so. */
+  checking?: boolean
   sync: SyncStatus
   game: Game | null
   /** Who is scoring the game in progress (null = nobody). */
@@ -64,6 +66,7 @@ export function StartScreen(props: Props) {
         <p className="muted center">Loading the group’s games…</p>
       ) : (
         <div className="stack">
+          {props.checking && <p className="muted center small-print">Still checking with the group for a game in progress…</p>}
           {game && (
             <button type="button" className="button primary big" onClick={onContinue}>
               Continue Game

@@ -80,3 +80,30 @@ export function previewPayment(payment: PaymentEntry): { playerId: PlayerId; cha
     { playerId: payment.toId, change: changes[payment.toId] },
   ]
 }
+
+/** One player button on the payment form (SPEC 5.6). */
+export interface PaymentChoice {
+  player: Player
+  /** Their score now, in points (shown in dollars, e.g. "Big P −$7.50"). */
+  points: number
+  /**
+   * Shown grayed out (still tappable): someone ahead doesn't usually pay,
+   * and someone behind doesn't usually get paid. Exactly 0 is never grayed.
+   */
+  dim: boolean
+}
+
+/**
+ * The player buttons for "Who pays?" (`from`) or "Who gets paid?" (`to`):
+ * everyone, including players who left, with their score now (leaving out
+ * the payment being edited, if any). In "Who pays?", players ahead (above 0)
+ * are grayed out; in "Who gets paid?", players behind (below 0) are.
+ */
+export function paymentChoices(game: Game, side: 'from' | 'to', skipIndex: number | null = null): PaymentChoice[] {
+  const g = skipIndex === null ? game : { ...game, entries: game.entries.filter((_, i) => i !== skipIndex) }
+  const totals = currentTotals(g)
+  return game.players.map((player) => {
+    const points = totals[player.id] ?? 0
+    return { player, points, dim: side === 'from' ? points > 0 : points < 0 }
+  })
+}
