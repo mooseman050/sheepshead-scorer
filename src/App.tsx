@@ -5,22 +5,28 @@ import {
   currentTotals,
   draftNextHand,
   editHand,
+  editPayment,
   handForEdit,
+  nobodyPicked,
   recordHand,
+  recordPayment,
+  removePayment,
   startNewGame,
   type Game,
   type HandEntry,
+  type PaymentEntry,
   type Player,
 } from './engine'
-import { todayISO } from './format'
+import { todayISO, type ScoreUnit } from './format'
 import { GameScreen } from './screens/GameScreen'
 import { HandScreen } from './screens/HandScreen'
+import { PaymentScreen } from './screens/PaymentScreen'
 import { PlayersScreen } from './screens/PlayersScreen'
 import { SetupScreen } from './screens/SetupScreen'
 import { StartScreen } from './screens/StartScreen'
 import { loadCurrentGame, loadLastPlayers, replaceCurrentGame, saveCurrentGame } from './storage'
 
-type Screen = 'start' | 'setup' | 'game' | 'players' | 'hand'
+type Screen = 'start' | 'setup' | 'game' | 'players' | 'hand' | 'payment'
 
 function App() {
   const [game, setGame] = useState<Game | null>(() => loadCurrentGame())
@@ -29,6 +35,10 @@ function App() {
   const [editIndex, setEditIndex] = useState<number | null>(null)
   /** The row the score view should scroll to (the hand just edited), or null for the bottom. */
   const [focusIndex, setFocusIndex] = useState<number | null>(null)
+  /** The payment being edited on the payment form, or null for a new payment. */
+  const [paymentIndex, setPaymentIndex] = useState<number | null>(null)
+  /** The score view shows points or dollars (SPEC 3.8). */
+  const [unit, setUnit] = useState<ScoreUnit>('points')
 
   // The phone's Back button/gesture goes to the previous screen instead of leaving the app.
   useEffect(() => {
@@ -75,6 +85,38 @@ function App() {
     history.back() // so the phone's Back button doesn't reopen the hand
   }
 
+  /** "Nobody picked" from the hand screen: one more pass, back to the score view. */
+  function passFromHand() {
+    if (!game) return
+    changeGame(nobodyPicked(game))
+    setFocusIndex(null)
+    setScreen('game')
+    history.back()
+  }
+
+  function openPayment(index: number | null) {
+    setPaymentIndex(index)
+    setFocusIndex(index)
+    go('payment')
+  }
+
+  /** Saves a new or edited payment, or removes one (`null`), and goes back to the score view. */
+  function savePayment(payment: PaymentEntry | null) {
+    if (!game) return
+    if (paymentIndex === null) {
+      if (payment) changeGame(recordPayment(game, payment.fromId, payment.toId, payment.amountCents))
+      setFocusIndex(null)
+    } else if (payment) {
+      changeGame(editPayment(game, paymentIndex, payment))
+      setFocusIndex(paymentIndex)
+    } else {
+      changeGame(removePayment(game, paymentIndex))
+      setFocusIndex(null)
+    }
+    setScreen('game')
+    history.back()
+  }
+
   function openNewHand() {
     setEditIndex(null)
     setFocusIndex(null)
@@ -95,8 +137,12 @@ function App() {
       <GameScreen
         game={game}
         focusIndex={focusIndex}
+        onChange={changeGame}
+        unit={unit}
+        onToggleUnit={() => setUnit((u) => (u === 'points' ? 'money' : 'points'))}
         onScoreHand={openNewHand}
         onEditHand={openEditHand}
+        onPayment={openPayment}
         onPlayers={() => go('players')}
         onHome={() => go('start')}
       />
@@ -124,6 +170,21 @@ function App() {
         initialHand={draftNextHand(game)}
         scoresBefore={currentTotals(game)}
         onScore={scoreHand}
+        onCancel={() => history.back()}
+        onNobodyPicked={passFromHand}
+      />
+    )
+  }
+  if (game && screen === 'payment') {
+    const existing = paymentIndex === null ? undefined : game.entries[paymentIndex]
+    const editing = existing?.kind === 'payment' ? existing : null
+    return (
+      <PaymentScreen
+        key={paymentIndex ?? 'new'}
+        players={game.players}
+        initial={editing}
+        onSave={savePayment}
+        onRemove={editing ? () => savePayment(null) : undefined}
         onCancel={() => history.back()}
       />
     )

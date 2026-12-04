@@ -1,6 +1,8 @@
 // Dealer and sitting defaults (SPEC 3.1, 3.2) and leaving (SPEC 3.10, 6.3).
 import { describe, expect, it } from 'vitest'
-import { canScoreNewHand, createGame, draftNextHand, gameStatus, leaveGame, recordHand, rejoinGame } from './game'
+import {
+  canScoreNewHand, checkLeave, createGame, draftNextHand, gameStatus, leaveGame, recordHand, rejoinGame, statusLine,
+} from './game'
 import { buildSampleGame, nextHand, SAMPLE_PLAYERS } from './sampleGame'
 import { defaultPlayingIds, defaultRoles, nextDealer } from './seating'
 import { currentTotals, runningTotals } from './totals'
@@ -95,11 +97,42 @@ describe('SPEC 6.3 leaving and rejoining', () => {
   })
 
   it('needs at least 5 active players to score a new hand', () => {
-    let small = createGame(seats(5), '2026-12-03')
+    const small = createGame(seats(5), '2026-12-03')
     expect(canScoreNewHand(small).ok).toBe(true)
-    small = leaveGame(small, '5')
+    // Leaving is refused below 5, so mark a player as left directly (e.g. an old save).
+    small.players = small.players.map((p) => (p.id === '5' ? { ...p, active: false } : p))
     expect(canScoreNewHand(small)).toEqual({
       ok: false, reason: 'Only 4 active players — need at least 5 to score',
     })
   })
 })
+
+describe('leaving: rules and the status bar (SPEC 3.10, 6.3)', () => {
+  it('Steph leaving: 6 active remain; the status bar skips her seat', () => {
+    // Sample game; after hand 6 (OS dealt) and hand 7 (BP), CO, NA, CU deal 8–10; Nicki deals 11.
+    let g = leaveGame(buildSampleGame(), 'ST')
+    for (let i = 0; i < 4; i++) g = scoreNext(g)
+    expect(statusLine(g)).toBe('Hand 11 · Dealer: Nicki')
+    g = scoreNext(g)
+    expect(statusLine(g)).toBe('Hand 12 · Dealer: Other Steph')
+  })
+
+  it('a player can leave while at least 5 active players would remain', () => {
+    const g = leaveGame(buildSampleGame(), 'ST') // 6 left
+    expect(checkLeave(g, 'NI').ok).toBe(true)
+  })
+
+  it('leaving is refused, with the reason, if fewer than 5 would remain', () => {
+    const g = leaveGame(leaveGame(buildSampleGame(), 'ST'), 'NI') // 5 active
+    const reason = 'Commy can’t leave: only 4 players would be left, and a hand needs 5'
+    expect(checkLeave(g, 'CO')).toEqual({ ok: false, reason })
+    expect(() => leaveGame(g, 'CO')).toThrow(reason)
+  })
+
+  it('can’t leave twice; unknown players are refused', () => {
+    const g = leaveGame(buildSampleGame(), 'ST')
+    expect(checkLeave(g, 'ST')).toEqual({ ok: false, reason: 'Steph already left' })
+    expect(checkLeave(g, 'nobody').ok).toBe(false)
+  })
+})
+

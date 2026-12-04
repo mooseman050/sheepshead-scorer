@@ -3,7 +3,7 @@
 import { entryCode } from './game'
 import { scoreHand } from './scoring'
 import { CENTS_PER_POINT, entryChanges, formatMoney, runningTotals } from './totals'
-import type { Entry, Game, HandEntry, Player, PlayerId } from './types'
+import type { Entry, Game, HandEntry, Player, PlayerId, PlayerStatusEntry } from './types'
 
 /**
  * A cell's colour: `up` = gained points (green), `down` = lost points (red),
@@ -25,13 +25,18 @@ export interface GridCell {
 export interface GridRow {
   /** Position of this row's entry in `game.entries` (used to open it for editing). */
   index: number
-  kind: 'hand' | 'payment'
+  /** `leave` / `rejoin` rows are slim notes ("Steph left") with no scores. */
+  kind: 'hand' | 'payment' | 'leave' | 'rejoin'
   /** The hand number, or null for a payment. */
   handNumber: number | null
   /** The code column, e.g. "x2 B NS", or "$" for a payment. */
   code: string
-  /** For payments: who paid whom and how much, e.g. "BP → CO $2.00". */
+  /**
+   * For payments: who paid whom and how much, e.g. "BP → CO $2.00".
+   * For leave/rejoin rows: "Steph left" or "Steph rejoined".
+   */
   note: string | null
+  /** Every player's cell. Empty for leave/rejoin rows, which show only the note. */
   cells: Record<PlayerId, GridCell>
 }
 
@@ -59,13 +64,32 @@ export function paymentNote(entry: Extract<Entry, { kind: 'payment' }>, players:
   return `${nick(entry.fromId)} → ${nick(entry.toId)} ${formatMoney(entry.amountCents / CENTS_PER_POINT)}`
 }
 
-/** One row per hand or payment, oldest first (SPEC 5.3). Leave/rejoin markers get no row. */
+/** "Steph left" / "Steph rejoined" for a leave/rejoin row. */
+export function statusNote(entry: PlayerStatusEntry, players: Player[]): string {
+  const name = players.find((p) => p.id === entry.playerId)?.name ?? '?'
+  return `${name} ${entry.kind === 'leave' ? 'left' : 'rejoined'}`
+}
+
+/**
+ * One row per hand or payment, oldest first (SPEC 5.3), plus a slim note row
+ * where someone left or rejoined.
+ */
 export function scoreGrid(game: Game): GridRow[] {
   const active = activeByEntry(game)
   const rows: GridRow[] = []
   for (const row of runningTotals(game)) {
     const { entry, index } = row
-    if (entry.kind !== 'hand' && entry.kind !== 'payment') continue
+    if (entry.kind === 'leave' || entry.kind === 'rejoin') {
+      rows.push({
+        index,
+        kind: entry.kind,
+        handNumber: null,
+        code: '',
+        note: statusNote(entry, game.players),
+        cells: {},
+      })
+      continue
+    }
     const cells: Record<PlayerId, GridCell> = {}
     for (const p of game.players) {
       const change = row.changes[p.id]

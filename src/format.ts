@@ -1,4 +1,5 @@
 // Display helpers (no game rules here).
+import { formatMoney } from './engine'
 
 /** A number with a real minus sign: -3 → "−3". */
 export function formatPoints(n: number): string {
@@ -22,4 +23,18 @@ export function todayISO(): string {
 /** A change in points with its sign: 2 → "+2", -3 → "−3", 0 → "0". */
 export function formatChange(n: number): string {
   return n > 0 ? `+${n}` : formatPoints(n)
+}
+
+/** How the score view shows numbers: points, or dollars at $0.25 a point (SPEC 3.8). */
+export type ScoreUnit = 'points' | 'money'
+
+/** A score in the chosen unit: 7 → "7" or "$1.75"; −2 → "−2" or "−$0.50". */
+export function formatScore(points: number, unit: ScoreUnit): string {
+  return unit === 'money' ? formatMoney(points) : formatPoints(points)
+}
+
+/** A change in the chosen unit, with its sign: +8 or +$2.00. */
+export function formatScoreChange(points: number, unit: ScoreUnit): string {
+  if (unit === 'points') return formatChange(points)
+  return points > 0 ? `+${formatMoney(points)}` : formatMoney(points)
 }

@@ -39,6 +39,8 @@ interface Props {
   scoresBefore: Record<PlayerId, number>
   onScore: (hand: HandEntry) => void
   onCancel: () => void
+  /** "Nobody picked": adds a pass and goes back to the score view. Only for a new hand. */
+  onNobodyPicked?: () => void
 }
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -51,7 +53,15 @@ const ROLE_LABELS: Record<Role, string> = {
 /** How far (in pixels) a finger must slide to count as a swipe. */
 const SWIPE_DISTANCE = 40
 
-export function HandScreen({ players, initialHand, editing = false, scoresBefore, onScore, onCancel }: Props) {
+export function HandScreen({
+  players,
+  initialHand,
+  editing = false,
+  scoresBefore,
+  onScore,
+  onCancel,
+  onNobodyPicked,
+}: Props) {
   const [hand, setHand] = useState(initialHand)
   const [menuFor, setMenuFor] = useState<PlayerId | null>(null)
   const [padOpen, setPadOpen] = useState(false)
@@ -133,6 +143,13 @@ export function HandScreen({ players, initialHand, editing = false, scoresBefore
             <small>tap +1 · hold to type</small>
           </button>
         </div>
+
+        {onNobodyPicked && (
+          <button type="button" className="button nobody-picked" onClick={onNobodyPicked}>
+            Nobody picked
+            <small>Same dealer re-deals · multiplier +1</small>
+          </button>
+        )}
       </section>
 
       <footer className="bottom-bar hand-bottom">
