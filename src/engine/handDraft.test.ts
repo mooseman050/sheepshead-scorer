@@ -15,6 +15,7 @@ import {
   stepResult,
   togglePartner,
   togglePicker,
+  toggleSitting,
 } from './handDraft'
 import { SAMPLE_PLAYERS } from './sampleGame'
 import { currentTotals } from './totals'
@@ -214,5 +215,34 @@ describe('SPEC 6.1 hands 1–6, entered the way the screen does it', () => {
     expect(next.handNumber).toBe(7)
     expect(next.dealerId).toBe('BP')
     expect(withRole(next, 'sitting')).toEqual(['OS', 'BP'])
+  })
+})
+
+describe('🪑 Sitting button', () => {
+  const start = draftNextHand(newGame()) // Commy and Big P sit
+
+  it('tap 🪑 → Sitting; tap it again → back in as a Defender', () => {
+    const once = toggleSitting(start, 'NA')
+    expect(once.roles.NA).toBe('sitting')
+    expect(toggleSitting(once, 'NA').roles.NA).toBe('defender')
+    expect(toggleSitting(start, 'CO').roles.CO).toBe('defender')
+  })
+
+  it('🪑 on the Picker or Partner makes them sit (roles stay exclusive)', () => {
+    const h = togglePartner(togglePicker(start, 'NA'), 'NI')
+    expect(toggleSitting(h, 'NA').roles.NA).toBe('sitting')
+    expect(toggleSitting(h, 'NI').roles.NI).toBe('sitting')
+  })
+
+  it('P or ★ on a sitting player puts them in the hand with that role', () => {
+    expect(togglePicker(start, 'CO').roles.CO).toBe('picker')
+    expect(togglePartner(start, 'BP').roles.BP).toBe('partner')
+  })
+
+  it('swapping who sits: Nacho sits, Commy comes in, and the hand can be scored', () => {
+    let h = toggleSitting(toggleSitting(start, 'NA'), 'CO')
+    expect(withRole(h, 'sitting')).toEqual(['NA', 'BP'])
+    h = togglePicker(h, 'CO')
+    expect(checkHand(h)).toEqual({ ok: true })
   })
 })

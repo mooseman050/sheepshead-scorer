@@ -20,6 +20,7 @@ import {
   stepResult,
   togglePartner,
   togglePicker,
+  toggleSitting,
   type HandEntry,
   type Player,
   type PlayerId,
@@ -91,7 +92,7 @@ export function HandScreen({
         <span className="muted">Dealer: {dealer?.name}</span>
       </header>
       <p className="muted hint">
-        Tap <b>P</b> for the picker and <b>★</b> for the partner. Press and hold a name for more.
+        Tap <b>P</b> for the picker, <b>★</b> for the partner, <b>🪑</b> for sitting. Press and hold a name for more.
       </p>
 
       <ol className="hand-list">
@@ -105,6 +106,7 @@ export function HandScreen({
             change={preview ? preview[p.id] : null}
             onPicker={() => setHand((h) => togglePicker(h, p.id))}
             onPartner={() => setHand((h) => togglePartner(h, p.id))}
+            onSitting={() => setHand((h) => toggleSitting(h, p.id))}
             onHold={() => setMenuFor(p.id)}
           />
         ))}
@@ -216,10 +218,21 @@ interface RowProps {
   change: number | null
   onPicker: () => void
   onPartner: () => void
+  onSitting: () => void
   onHold: () => void
 }
 
-function PlayerRow({ player, role, isDealer, scoreBefore, change, onPicker, onPartner, onHold }: RowProps) {
+function PlayerRow({
+  player,
+  role,
+  isDealer,
+  scoreBefore,
+  change,
+  onPicker,
+  onPartner,
+  onSitting,
+  onHold,
+}: RowProps) {
   const hold = useLongPress(onHold)
   const sitting = role === 'sitting'
 
@@ -248,30 +261,35 @@ function PlayerRow({ player, role, isDealer, scoreBefore, change, onPicker, onPa
         {change === null || sitting ? '' : formatChange(change)}
       </span>
 
-      {sitting ? (
-        <span className="sits-out">Sits out</span>
-      ) : (
-        <span className="role-buttons">
-          <button
-            type="button"
-            className="role-button picker"
-            aria-pressed={role === 'picker'}
-            aria-label={`${player.name} picked`}
-            onClick={onPicker}
-          >
-            P
-          </button>
-          <button
-            type="button"
-            className="role-button partner"
-            aria-pressed={role === 'partner'}
-            aria-label={`${player.name} is partner`}
-            onClick={onPartner}
-          >
-            ★
-          </button>
-        </span>
-      )}
+      <span className="role-buttons">
+        <button
+          type="button"
+          className="role-button picker"
+          aria-pressed={role === 'picker'}
+          aria-label={`${player.name} picked`}
+          onClick={onPicker}
+        >
+          P
+        </button>
+        <button
+          type="button"
+          className="role-button partner"
+          aria-pressed={role === 'partner'}
+          aria-label={`${player.name} is partner`}
+          onClick={onPartner}
+        >
+          ★
+        </button>
+        <button
+          type="button"
+          className="role-button sitting"
+          aria-pressed={sitting}
+          aria-label={`${player.name} is sitting`}
+          onClick={onSitting}
+        >
+          🪑
+        </button>
+      </span>
     </li>
   )
 }

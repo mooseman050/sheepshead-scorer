@@ -64,6 +64,13 @@ export interface Game {
   currentPasses: number
   /** Scheduled doublers still to come (SPEC 3.7). */
   doublersLeft: number
+  /**
+   * Who deals the next hand, when the scorekeeper picked someone other than the
+   * usual next dealer from the score view (SPEC 5.3). Missing = the usual
+   * rotation. Cleared when a hand is scored: that hand records its dealer, and
+   * the rotation continues from there.
+   */
+  nextDealerId?: PlayerId
 }
 
 /** The answer from a check: either fine, or a plain-English reason why not. */

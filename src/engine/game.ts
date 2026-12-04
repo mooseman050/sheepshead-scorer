@@ -9,6 +9,7 @@ import {
   currentHandNumber,
   defaultRoles,
   PLAYERS_PER_HAND,
+  rotationDealer,
 } from './seating'
 import type { Check, Game, HandEntry, PaymentEntry, Player, PlayerId } from './types'
 import { checkMultiplier } from './handDraft'
@@ -93,6 +94,29 @@ export function multiplierBadge(multiplier: number): string | null {
   if (multiplier < 2) return null
   const name = MULTIPLIER_NAMES[multiplier]
   return name ? `x${multiplier} ${name}` : `x${multiplier}`
+}
+
+// ---- Changing the dealer -------------------------------------------------
+
+/**
+ * Picks who deals the next hand, from the score view's command box (SPEC 5.3).
+ * Must be a player still in the game. The hand number, multiplier and doublers
+ * don't change. The default sitters for that hand are worked out from this
+ * dealer, and the rotation continues from them once the hand is scored.
+ */
+export function setNextDealer(game: Game, dealerId: PlayerId): Game {
+  const player = game.players.find((p) => p.id === dealerId)
+  if (!player) throw new Error('That player is not in this game')
+  if (!player.active) throw new Error(`${player.name} has left the game and can’t deal`)
+  // Choosing the usual next dealer is the same as no choice.
+  const nextDealerId = dealerId === rotationDealer(game) ? undefined : dealerId
+  const { nextDealerId: _old, ...rest } = game
+  return nextDealerId ? { ...rest, nextDealerId } : rest
+}
+
+/** The players who can be picked as the next dealer: everyone still in the game, in seat order. */
+export function dealerChoices(game: Game): Player[] {
+  return activePlayers(game.players)
 }
 
 // ---- Status --------------------------------------------------------------
@@ -185,8 +209,10 @@ export function recordHand(game: Game, hand: HandEntry): Game {
   assertOk(canScoreNewHand(game))
   assertOk(checkHand(hand))
   const entry: HandEntry = { ...hand, handNumber: currentHandNumber(game) }
+  // The chosen dealer has dealt: the rotation continues from this hand's dealer.
+  const { nextDealerId: _chosen, ...rest } = game
   return {
-    ...game,
+    ...rest,
     entries: [...game.entries, entry],
     currentPasses: 0,
     doublersLeft: Math.max(0, game.doublersLeft - 1),
@@ -242,8 +268,12 @@ function setActive(game: Game, playerId: PlayerId, active: boolean): Game {
   if (player.active === active) {
     throw new Error(active ? `${player.name} is already in the game` : `${player.name} already left`)
   }
+  // Someone who leaves can't be the chosen next dealer any more.
+  const { nextDealerId, ...rest } = game
+  const keepChoice = active || nextDealerId !== playerId
   return {
-    ...game,
+    ...rest,
+    ...(keepChoice && nextDealerId ? { nextDealerId } : {}),
     players: game.players.map((p) => (p.id === playerId ? { ...p, active } : p)),
     entries: [...game.entries, { kind: active ? 'rejoin' : 'leave', playerId }],
   }
