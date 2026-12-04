@@ -8,7 +8,7 @@ import {
   handForEdit,
   addDoublers,
   leaveGame,
-  nobodyPicked,
+  addOneToNextMultiplier,
   recordHand,
   setBump,
   togglePartner,
@@ -218,20 +218,30 @@ describe('score view: money, passes and doublers (Phase 5)', () => {
     expect(renderGame(buildSampleGame())).toContain('<span class="on">Points</span>')
   })
 
-  it('has Nobody picked, Doublers, Payment and Players buttons; Undo pass only after a pass', () => {
-    const game = buildSampleGame()
-    const html = renderGame(game)
-    for (const label of ['Nobody picked', 'Doublers', 'Payment', 'Players']) expect(html).toContain(`>${label}<`)
+  it('buttons: Add doublers, Payment, Points / $ and Players; no Nobody picked or Undo pass', () => {
+    const html = renderGame(buildSampleGame())
+    for (const label of ['Add doublers', 'Payment', 'Players']) expect(html).toContain(`>${label}<`)
+    expect(html).not.toContain('Nobody picked')
     expect(html).not.toContain('Undo pass')
-    expect(renderGame(nobodyPicked(game))).toContain('>Undo pass<')
   })
 
-  it('status bar: bold badge for x2 and more; Doublers left hidden at 0', () => {
+  it('command box: the multiplier is a button (tap +1, hold to type), x1 plain, badge from x2', () => {
     const game = buildSampleGame()
-    expect(renderGame(game)).not.toContain('multiplier-badge')
-    expect(renderGame(game)).not.toContain('Doublers left')
-    const html = renderGame(nobodyPicked(addDoublers(game, 2)))
-    expect(html).toContain('Hand 7 · Dealer: Big P · <span class="multiplier-badge">x3 TRIPLER</span> · Doublers left: 2')
+    const plain = renderGame(game)
+    expect(plain).toContain('Hand 7 · Dealer: Big P')
+    expect(plain).toMatch(/<button type="button" class="multiplier-tap" aria-label="Multiplier x1\. Tap to add one, press and hold to type a number\."[^>]*>x1<\/button>/)
+    expect(plain).not.toContain('Doublers left')
+    const html = renderGame(addOneToNextMultiplier(addDoublers(game, 2)))
+    expect(html).toMatch(/class="multiplier-tap multiplier-badge"[^>]*>x3 TRIPLER<\/button><span class="status-part doublers-left">Doublers left: 2<\/span>/)
+  })
+
+  it('doublers left: blank x2 rows after the last scored hand, numbered with the hands to come', () => {
+    const html = renderGame(addDoublers(buildSampleGame(), 2))
+    const rows = [...html.matchAll(/<tr class="grid-upcoming"[^>]*><th scope="row" class="col-num">(\d+)<\/th><td class="col-code">x2<\/td>/g)]
+    expect(rows.map((m) => m[1])).toEqual(['7', '8'])
+    // They come after the last scored row (the $2 payment), which is marked for scrolling.
+    expect(html.indexOf('data-last=""')).toBeLessThan(html.indexOf('grid-upcoming'))
+    expect(html.match(/data-last=""/g)).toHaveLength(1)
   })
 
   it('payment rows can be tapped to edit', () => {
@@ -241,7 +251,7 @@ describe('score view: money, passes and doublers (Phase 5)', () => {
   it('a player who left: slim "Steph left" row, grayed column, and a "Steph rejoined" row', () => {
     let game = leaveGame(buildSampleGame(), 'ST')
     let html = renderGame(game)
-    expect(html).toContain('<tr class="status-note leave" data-index="7"><td colSpan="9"><span>Steph left</span>')
+    expect(html).toContain('<tr class="status-note leave" data-index="7" data-last=""><td colSpan="9"><span>Steph left</span>')
     expect(html).toContain('<th scope="col" class="left-game">')
     game = recordHand(game, togglePicker(draftNextHand(game), 'CO'))
     html = renderGame(game)
@@ -249,29 +259,36 @@ describe('score view: money, passes and doublers (Phase 5)', () => {
   })
 })
 
-describe('hand scoring screen: Nobody picked', () => {
-  const game = buildSampleGame()
-  const props = { players: game.players, scoresBefore: currentTotals(game), onScore: noop, onCancel: noop }
-
-  it('shows Nobody picked for a new hand', () => {
-    const html = text(renderToString(<HandScreen {...props} initialHand={draftNextHand(game)} onNobodyPicked={noop} />))
-    expect(html).toContain('Nobody picked')
-  })
-
-  it('not when editing an old hand', () => {
-    const html = text(renderToString(<HandScreen {...props} initialHand={handForEdit(game, 1).hand} editing />))
+describe('hand scoring screen: no Nobody picked button', () => {
+  it('is gone; the multiplier button is still there', () => {
+    const game = buildSampleGame()
+    const html = text(
+      renderToString(
+        <HandScreen
+          players={game.players}
+          scoresBefore={currentTotals(game)}
+          initialHand={draftNextHand(addOneToNextMultiplier(game))}
+          onScore={noop}
+          onCancel={noop}
+        />,
+      ),
+    )
     expect(html).not.toContain('Nobody picked')
+    expect(html).toContain('<span class="multiplier-value">x2</span>') // starts with the command box value
   })
 })
 
 describe('payment form', () => {
   const game = buildSampleGame()
 
-  it('new payment: from, to, amount with $1 / $2 / $5, and a reason until it’s filled in', () => {
-    const html = text(renderToString(<PaymentScreen players={game.players} initial={null} onSave={noop} onCancel={noop} />))
+  it('new payment: from, to, amount at $0 with +$1, +$0.25, Full balance and Clear', () => {
+    const html = text(renderToString(<PaymentScreen game={game} editIndex={null} onSave={noop} onCancel={noop} />))
     expect(html).toContain('Who pays?')
     expect(html).toContain('Who gets paid?')
-    for (const quick of ['$1', '$2', '$5']) expect(html).toContain(`>${quick}</button>`)
+    expect(html).toContain('value="0.00"')
+    for (const label of ['+$1.00', '+$0.25', 'Clear']) expect(html).toContain(`>${label}</button>`)
+    expect(html).toMatch(/disabled="">Full balance<\/button>/) // until a payer is chosen
+    expect(html).not.toMatch(/>\$[125]<\/button>/) // the old $1 / $2 / $5 buttons are gone
     expect(html).toContain('Choose who pays')
     expect(html).not.toContain('Remove this payment')
   })
@@ -280,7 +297,7 @@ describe('payment form', () => {
     const payment = game.entries[6]
     if (payment.kind !== 'payment') throw new Error('expected a payment')
     const html = text(
-      renderToString(<PaymentScreen players={game.players} initial={payment} onSave={noop} onRemove={noop} onCancel={noop} />),
+      renderToString(<PaymentScreen game={game} editIndex={6} onSave={noop} onRemove={noop} onCancel={noop} />),
     )
     expect(html).toContain('Edit payment')
     expect(html).toContain('value="2.00"')
@@ -289,6 +306,7 @@ describe('payment form', () => {
     expect(html).toContain('−8 points')
     expect(html).toContain('Big P pays Commy $2.00')
     expect(html).toContain('Remove this payment')
+    expect(html).toContain('Big P owes $7.50') // before this payment, for Full balance
   })
 })
 

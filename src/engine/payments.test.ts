@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { recordPayment } from './game'
 import { scoreGrid } from './grid'
-import { centsToDollarsText, checkPaymentForm, parseDollars, previewPayment, QUICK_PAYMENT_CENTS } from './payments'
+import {
+  addToAmount, amountOwedCents, centsToDollarsText, checkPaymentForm, parseDollars, PAYMENT_STEPS_CENTS, previewPayment,
+} from './payments'
 import { buildSampleGame, SAMPLE_PLAYERS } from './sampleGame'
 import { currentTotals, formatMoney, runningTotals } from './totals'
 
@@ -25,8 +27,8 @@ describe('typing an amount', () => {
     expect(parseDollars('1.255').ok).toBe(false)
   })
 
-  it('quick buttons are $1, $2 and $5; amounts show as 2.00 for editing', () => {
-    expect(QUICK_PAYMENT_CENTS).toEqual([100, 200, 500])
+  it('step buttons are +$1 and +$0.25; amounts show as 2.00 for editing', () => {
+    expect(PAYMENT_STEPS_CENTS).toEqual([100, 25])
     expect(centsToDollarsText(200)).toBe('2.00')
     expect(centsToDollarsText(125)).toBe('1.25')
   })
@@ -91,5 +93,47 @@ describe('SPEC 6.1 payment: Big P pays Commy $2.00', () => {
   it('shows in the grid as "$", labeled who paid whom', () => {
     const row = scoreGrid(game)[6]
     expect(row).toMatchObject({ kind: 'payment', code: '$', note: 'BP → CO $2.00', handNumber: null })
+  })
+})
+
+describe('payment amount buttons (SPEC 5.6)', () => {
+  const game = buildSampleGame() // after the payment: Steph −4, Big P −22, Commy +2
+
+  it('the amount starts at what the payer owes: their negative total in dollars', () => {
+    expect(amountOwedCents(game, 'BP')).toBe(550) // −22 points = $5.50
+    expect(amountOwedCents(game, 'ST')).toBe(100) // −4 points = $1.00
+  })
+
+  it('$0 if the payer isn’t behind', () => {
+    expect(amountOwedCents(game, 'CO')).toBe(0) // +2
+    expect(amountOwedCents(game, 'NI')).toBe(0) // +4
+  })
+
+  it('when editing a payment, that payment is left out of what’s owed', () => {
+    // Before the $2 payment Big P was at −30 ($7.50).
+    expect(amountOwedCents(game, 'BP', 6)).toBe(750)
+  })
+
+  it('+$1 and +$0.25 add on every tap; an unreadable amount starts from $0', () => {
+    let a = '0.00'
+    a = addToAmount(a, 100)
+    a = addToAmount(a, 100)
+    a = addToAmount(a, 25)
+    expect(a).toBe('2.25')
+    expect(addToAmount('abc', 25)).toBe('0.25')
+    expect(addToAmount('5.50', 100)).toBe('6.50')
+  })
+
+  it('Full balance then Save settles the payer to exactly 0', () => {
+    const form = checkPaymentForm('BP', 'NA', centsToDollarsText(amountOwedCents(game, 'BP')), game.players)
+    if (!form.ok) throw new Error(form.reason)
+    const g = recordPayment(game, 'BP', 'NA', form.payment.amountCents)
+    expect(currentTotals(g).BP).toBe(0)
+  })
+
+  it('Clear ($0) can’t be saved', () => {
+    expect(checkPaymentForm('BP', 'CO', centsToDollarsText(0), game.players)).toEqual({
+      ok: false, reason: 'Enter an amount more than $0',
+    })
   })
 })

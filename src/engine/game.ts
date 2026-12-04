@@ -11,6 +11,8 @@ import {
   PLAYERS_PER_HAND,
 } from './seating'
 import type { Check, Game, HandEntry, PaymentEntry, Player, PlayerId } from './types'
+import { checkMultiplier } from './handDraft'
+import { currentTotals, formatMoney } from './totals'
 import { checkHand, checkPayment } from './validation'
 
 export const MIN_PLAYERS = 5
@@ -32,19 +34,28 @@ export function startingMultiplier(game: Game): number {
   return game.doublersLeft > 0 ? 2 : 1
 }
 
-/** The multiplier for the hand being played now: starting multiplier + passes. */
+/**
+ * The multiplier for the hand being played now: the starting multiplier plus
+ * whatever the scorekeeper added by tapping it (each tap is one "nobody picked"
+ * re-deal). Never below x1.
+ */
 export function currentMultiplier(game: Game): number {
-  return startingMultiplier(game) + game.currentPasses
+  return Math.max(1, startingMultiplier(game) + game.currentPasses)
 }
 
-/** "Nobody picked": same dealer re-deals, same hand, one more pass. */
-export function nobodyPicked(game: Game): Game {
+/** Tapping the multiplier in the command box: +1 (x1 → x2 → x3 …). Same hand, same dealer. */
+export function addOneToNextMultiplier(game: Game): Game {
   return { ...game, currentPasses: game.currentPasses + 1 }
 }
 
-/** Undo one "Nobody picked" (never below 0). */
-export function undoPass(game: Game): Game {
-  return { ...game, currentPasses: Math.max(0, game.currentPasses - 1) }
+/**
+ * Press and hold the multiplier: set it to any whole number, x1 or more.
+ * Stored as the difference from the starting multiplier, so adding or
+ * cancelling doublers afterwards still moves it.
+ */
+export function setNextMultiplier(game: Game, multiplier: number): Game {
+  assertOk(checkMultiplier(multiplier))
+  return { ...game, currentPasses: multiplier - startingMultiplier(game) }
 }
 
 /** Adds scheduled doublers to the count left. */
@@ -111,8 +122,10 @@ export interface StatusBar {
   hand: string
   /** "Dealer: Commy" */
   dealer: string
-  /** "x3 TRIPLER", or null at x1. */
-  badge: string | null
+  /** The multiplier as shown: "x1", or "x3 TRIPLER" from x2 up. */
+  multiplier: string
+  /** true from x2 up: shown as a bold, colored badge. */
+  raised: boolean
   /** "Doublers left: 2", or null when there are none. */
   doublers: string | null
 }
@@ -123,15 +136,16 @@ export function statusBar(game: Game): StatusBar {
   return {
     hand: `Hand ${status.handNumber}`,
     dealer: `Dealer: ${dealer?.name ?? '?'}`,
-    badge: multiplierBadge(status.multiplier),
+    multiplier: multiplierBadge(status.multiplier) ?? `x${status.multiplier}`,
+    raised: status.multiplier > 1,
     doublers: status.doublersLeft > 0 ? `Doublers left: ${status.doublersLeft}` : null,
   }
 }
 
-/** The status bar as one line, e.g. "Hand 8 · Dealer: Commy · x3 TRIPLER · Doublers left: 2". */
+/** The command box as one line, e.g. "Hand 8 · Dealer: Commy · x3 TRIPLER · Doublers left: 2". */
 export function statusLine(game: Game): string {
   const bar = statusBar(game)
-  return [bar.hand, bar.dealer, bar.badge, bar.doublers].filter(Boolean).join(' · ')
+  return [bar.hand, bar.dealer, bar.multiplier, bar.doublers].filter(Boolean).join(' · ')
 }
 
 // ---- Hands ---------------------------------------------------------------
@@ -147,7 +161,7 @@ export function draftNextHand(game: Game): HandEntry {
     result: 'normal',
     bump: false,
     multiplier: currentMultiplier(game),
-    passes: game.currentPasses,
+    passes: Math.max(0, game.currentPasses),
   }
 }
 
@@ -253,6 +267,19 @@ export function checkLeave(game: Game, playerId: PlayerId): Check {
   return { ok: true }
 }
 
+/**
+ * The "are you sure?" message for leaving. Their score stays as it is. The
+ * reminder to settle up with a payment only shows if their score isn't 0.
+ */
+export function leaveMessage(game: Game, playerId: PlayerId): string {
+  const player = game.players.find((p) => p.id === playerId)
+  if (!player) throw new Error('That player is not in this game')
+  const total = currentTotals(game)[playerId] ?? 0
+  const score = total === 0 ? '0' : `${formatPoints(total)} (${formatMoney(total)})`
+  const settle = total === 0 ? '' : ' and no payment is recorded. To settle up, use the Payment button'
+  return `${player.name}’s score stays at ${score}${settle}. ${player.name} can rejoin later.`
+}
+
 /** Marks a player as left. Doesn't settle up or change any score (SPEC 3.10). */
 export function leaveGame(game: Game, playerId: PlayerId): Game {
   assertOk(checkLeave(game, playerId))
@@ -265,6 +292,11 @@ export function rejoinGame(game: Game, playerId: PlayerId): Game {
 }
 
 // ---- Display helpers -------------------------------------------------------
+
+/** A number with a real minus sign: -3 → "−3". */
+function formatPoints(n: number): string {
+  return n < 0 ? `−${-n}` : `${n}`
+}
 
 /**
  * The code column for a row (SPEC 5.3): blank for x1 normal, otherwise

@@ -46,7 +46,7 @@ export function DoublersDialog({ game, onChange, onClose }: Props) {
         aria-labelledby="doublers-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="doublers-title">Doublers</h2>
+        <h2 id="doublers-title">Add doublers</h2>
         <p className="doublers-count" aria-live="polite">
           Doublers left: <b>{game.doublersLeft}</b>
         </p>

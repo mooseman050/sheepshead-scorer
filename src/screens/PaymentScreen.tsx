@@ -2,12 +2,15 @@
 import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import {
+  addToAmount,
+  amountOwedCents,
   centsToDollarsText,
   checkPaymentForm,
   formatMoney,
   CENTS_PER_POINT,
   previewPayment,
-  QUICK_PAYMENT_CENTS,
+  PAYMENT_STEPS_CENTS,
+  type Game,
   type PaymentEntry,
   type Player,
   type PlayerId,
@@ -15,28 +18,35 @@ import {
 import { formatChange } from '../format'
 
 interface Props {
-  /** Everyone in the game, in seat order (including players who left: they may settle up). */
-  players: Player[]
-  /** The payment being edited, or null for a new one. */
-  initial: PaymentEntry | null
+  game: Game
+  /** Position in `game.entries` of the payment being edited, or null for a new one. */
+  editIndex: number | null
   onSave: (payment: PaymentEntry) => void
   /** Only when editing: removes the payment. */
   onRemove?: () => void
   onCancel: () => void
 }
 
-export function PaymentScreen({ players, initial, onSave, onRemove, onCancel }: Props) {
+export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel }: Props) {
+  // Everyone is listed, including players who left: they may settle up.
+  const players = game.players
+  const existing = editIndex === null ? undefined : game.entries[editIndex]
+  const initial = existing?.kind === 'payment' ? existing : null
   const [fromId, setFromId] = useState<PlayerId | null>(initial?.fromId ?? null)
   const [toId, setToId] = useState<PlayerId | null>(initial?.toId ?? null)
-  const [amount, setAmount] = useState(initial ? centsToDollarsText(initial.amountCents) : '')
+  const [amount, setAmount] = useState(centsToDollarsText(initial?.amountCents ?? 0))
+  /** What the payer owes now (their negative total), leaving out the payment being edited. */
+  const owed = (id: PlayerId | null) => (id ? amountOwedCents(game, id, editIndex) : 0)
   const [confirmRemove, setConfirmRemove] = useState(false)
 
   const form = checkPaymentForm(fromId, toId, amount, players)
   const name = (id: PlayerId) => players.find((p) => p.id === id)?.name ?? '?'
 
   // Picking the same person on both sides clears the other side.
+  // The amount starts at what the payer owes, or $0 if they're not behind.
   function pickFrom(id: PlayerId) {
     setFromId(id)
+    setAmount(centsToDollarsText(owed(id)))
     if (toId === id) setToId(null)
   }
   function pickTo(id: PlayerId) {
@@ -73,17 +83,36 @@ export function PaymentScreen({ players, initial, onSave, onRemove, onCancel }: 
               onChange={(e) => setAmount(e.target.value)}
             />
           </label>
-          {QUICK_PAYMENT_CENTS.map((cents) => (
+        </div>
+        <div className="amount-buttons">
+          {PAYMENT_STEPS_CENTS.map((cents) => (
             <button
               key={cents}
               type="button"
-              className="button quick-amount"
-              onClick={() => setAmount(centsToDollarsText(cents))}
+              className="button"
+              onClick={() => setAmount((a) => addToAmount(a, cents))}
             >
-              {formatMoney(cents / CENTS_PER_POINT).replace('.00', '')}
+              +{formatMoney(cents / CENTS_PER_POINT)}
             </button>
           ))}
+          <button
+            type="button"
+            className="button"
+            disabled={!fromId}
+            onClick={() => setAmount(centsToDollarsText(owed(fromId)))}
+          >
+            Full balance
+          </button>
+          <button type="button" className="button" onClick={() => setAmount(centsToDollarsText(0))}>
+            Clear
+          </button>
         </div>
+        {fromId && (
+          <p className="muted small-print">
+            {name(fromId)} owes {formatMoney(owed(fromId) / CENTS_PER_POINT)}
+            {owed(fromId) === 0 && ' (not behind)'}.
+          </p>
+        )}
       </section>
 
       {form.ok && (

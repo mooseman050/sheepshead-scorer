@@ -6,8 +6,8 @@ It's a web app built with [React](https://react.dev), [TypeScript](https://www.t
 and [Vite](https://vite.dev), tested with [Vitest](https://vitest.dev), and published to
 GitHub Pages at <https://mooseman050.github.io/sheepshead-scorer/>.
 
-**Status:** Phase 5 – money (Points / $ toggle), payments, Nobody picked with undo, scheduled
-doublers, and leaving/rejoining, on top of the score grid, hand scoring, setup and Players
+**Status:** Phase 5 done – money (Points / $ toggle), payments, a tappable multiplier for
+"nobody picked", scheduled doublers, and leaving/rejoining, on top of the score grid, hand scoring, setup and Players
 screens. The game is saved on the phone automatically. Past games, backup and offline come in Phase 6.
 
 ## Running it on your computer

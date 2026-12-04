@@ -2,21 +2,26 @@
 // Every number comes from the engine (`scoreGrid`, `statusBar`); nothing is worked out here.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DoublersDialog } from '../components/DoublersDialog'
+import { NumberPad } from '../components/NumberPad'
 import {
+  addOneToNextMultiplier,
   canScoreNewHand,
-  nobodyPicked,
+  checkMultiplier,
+  currentMultiplier,
   scoreGrid,
+  setNextMultiplier,
   statusBar,
-  undoPass,
+  upcomingDoublerRows,
   type Game,
   type GridCell,
   type Player,
 } from '../engine'
 import { formatScore, type ScoreUnit } from '../format'
+import { useLongPress } from '../hooks/useLongPress'
 
 interface Props {
   game: Game
-  /** Saves a change made on this screen (passes, doublers). */
+  /** Saves a change made on this screen (multiplier, doublers). */
   onChange: (game: Game) => void
   /** Show numbers as points or as dollars. */
   unit: ScoreUnit
@@ -53,17 +58,34 @@ export function GameScreen({
   const scroller = useRef<HTMLDivElement>(null)
   const [nameShown, setNameShown] = useState<Player | null>(null)
   const [doublersOpen, setDoublersOpen] = useState(false)
+  const [padOpen, setPadOpen] = useState(false)
+  const upcoming = upcomingDoublerRows(game)
   const columns = game.players.length + 2
+  const lastIndex = rows.length > 0 ? rows[rows.length - 1].index : null
 
-  // Open scrolled to the bottom (newest row), or to the row that was just edited.
-  // Also jump to the bottom when a new row is added.
+  // The multiplier in the command box: tap +1, press and hold to type a number.
+  const multiplierPress = useLongPress(
+    () => setPadOpen(true),
+    () => onChange(addOneToNextMultiplier(game)),
+  )
+
+  // Scroll so the last scored row sits just above the command box. Upcoming
+  // doubler rows stay out of view below it. After editing, show the edited row.
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
     const focused = focusIndex === null ? null : el.querySelector(`[data-index="${focusIndex}"]`)
-    if (focused) focused.scrollIntoView({ block: 'center', inline: 'nearest' })
-    else el.scrollTop = el.scrollHeight
-  }, [focusIndex, rows.length])
+    if (focused) {
+      focused.scrollIntoView({ block: 'center', inline: 'nearest' })
+      return
+    }
+    const last = el.querySelector('[data-last]')
+    if (!last) {
+      el.scrollTop = 0
+      return
+    }
+    el.scrollTop += last.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom
+  }, [focusIndex, rows.length, upcoming.length])
 
   useEffect(() => {
     if (!nameShown) return
@@ -100,7 +122,12 @@ export function GameScreen({
               const focused = row.index === focusIndex ? ' focused' : ''
               if (row.kind === 'leave' || row.kind === 'rejoin') {
                 return (
-                  <tr key={row.index} className={`status-note ${row.kind}`} data-index={row.index}>
+                  <tr
+                    key={row.index}
+                    className={`status-note ${row.kind}`}
+                    data-index={row.index}
+                    data-last={row.index === lastIndex ? '' : undefined}
+                  >
                     <td colSpan={columns}>
                       <span>{row.note}</span>
                     </td>
@@ -124,6 +151,7 @@ export function GameScreen({
                   <tr
                     key={row.index}
                     className={`grid-payment${focused}`}
+                    data-last={row.index === lastIndex ? '' : undefined}
                     onClick={edit}
                     aria-label={`Payment ${row.note}. Tap to edit or remove.`}
                   >
@@ -138,6 +166,7 @@ export function GameScreen({
                   key={row.index}
                   className={`grid-hand${focused}`}
                   data-index={row.index}
+                  data-last={row.index === lastIndex ? '' : undefined}
                   onClick={() => onEditHand(row.index)}
                   aria-label={`Hand ${row.handNumber}. Tap to edit.`}
                 >
@@ -149,6 +178,17 @@ export function GameScreen({
                 </tr>
               )
             })}
+            {upcoming.map((u) => (
+              <tr key={`up-${u.handNumber}`} className="grid-upcoming" aria-label={`Hand ${u.handNumber}: doubler to come`}>
+                <th scope="row" className="col-num">
+                  {u.handNumber}
+                </th>
+                <td className="col-code">{u.code}</td>
+                {game.players.map((p) => (
+                  <td key={p.id} className="cell blank" />
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
         {rows.length === 0 && <p className="muted grid-empty">No hands yet. Tap “Score next hand” to start.</p>}
@@ -162,46 +202,33 @@ export function GameScreen({
       )}
 
       <footer className="score-footer">
-        <div className="status-row">
-          <div className="status-bar" role="status">
+        <div className="status-row" role="status">
+          <div className="status-bar">
             <span className="status-part">{bar.hand} ·</span> <span className="status-part">{bar.dealer}</span>
-            {bar.badge && (
-              <>
-                {' · '}
-                <span className="multiplier-badge">{bar.badge}</span>
-              </>
-            )}
-            {bar.doublers && (
-              <>
-                {' · '}
-                <span className="status-part">{bar.doublers}</span>
-              </>
-            )}
           </div>
           <button type="button" className="button home-button" onClick={onHome}>
             Home
           </button>
+        </div>
+        <div className="multiplier-row">
+          <button
+            type="button"
+            className={`multiplier-tap${bar.raised ? ' multiplier-badge' : ''}`}
+            aria-label={`Multiplier ${bar.multiplier}. Tap to add one, press and hold to type a number.`}
+            {...multiplierPress}
+          >
+            {bar.multiplier}
+          </button>
+          {bar.doublers && <span className="status-part doublers-left">{bar.doublers}</span>}
+          <span className="multiplier-hint">tap +1 · hold to type</span>
         </div>
         {!canScore.ok && <p className="bottom-reason problem">{canScore.reason}</p>}
         <button type="button" className="button primary big" disabled={!canScore.ok} onClick={onScoreHand}>
           Score next hand
         </button>
         <div className="score-buttons">
-          <button
-            type="button"
-            className={`button${game.currentPasses > 0 ? '' : ' span-2'}`}
-            disabled={!canScore.ok}
-            onClick={() => onChange(nobodyPicked(game))}
-          >
-            Nobody picked
-          </button>
-          {game.currentPasses > 0 && (
-            <button type="button" className="button" onClick={() => onChange(undoPass(game))}>
-              Undo pass
-            </button>
-          )}
           <button type="button" className="button" onClick={() => setDoublersOpen(true)}>
-            Doublers
+            Add doublers
           </button>
           <button type="button" className="button" onClick={() => onPayment(null)}>
             Payment
@@ -221,6 +248,20 @@ export function GameScreen({
           </button>
         </div>
       </footer>
+
+      {padOpen && (
+        <NumberPad
+          title="Multiplier"
+          prefix="x"
+          current={currentMultiplier(game)}
+          check={checkMultiplier}
+          onDone={(m) => {
+            onChange(setNextMultiplier(game, m))
+            setPadOpen(false)
+          }}
+          onCancel={() => setPadOpen(false)}
+        />
+      )}
 
       {doublersOpen && (
         <DoublersDialog game={game} onChange={onChange} onClose={() => setDoublersOpen(false)} />

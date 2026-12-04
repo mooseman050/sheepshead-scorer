@@ -1,7 +1,7 @@
 // The hand scoring screen's rules (SPEC 5.4), and SPEC 6.1 hands 1–6 entered
 // tap by tap the way the screen does it.
 import { describe, expect, it } from 'vitest'
-import { createGame, draftNextHand, leaveGame, recordHand } from './game'
+import { createGame, draftNextHand, recordHand } from './game'
 import {
   addOneToMultiplier,
   checkMultiplier,
@@ -94,33 +94,29 @@ describe('press-and-hold menu', () => {
     expect(checkHand(h)).toEqual({ ok: false, reason: '6 players are in — mark one as sitting' })
   })
 
-  it('Make dealer: recalculates the default sitters for the new dealer', () => {
-    // 7 players, Nicki deals → Curran and Nicki sit.
-    const h = setDealer(start, SAMPLE_PLAYERS, 'NI')
+  it('Make dealer only moves the dealer marker; who sits doesn’t change', () => {
+    // Commy deals hand 1 → Commy and Big P sit. Make Nicki dealer: same sitters.
+    const h = setDealer(start, 'NI')
     expect(h.dealerId).toBe('NI')
-    expect(withRole(h, 'sitting')).toEqual(['CU', 'NI'])
-    expect(withRole(h, 'defender')).toEqual(['CO', 'NA', 'ST', 'OS', 'BP'])
-  })
-
-  it('Make dealer keeps the Picker and Partner if they still play, and drops them if they now sit', () => {
-    const picked = togglePartner(togglePicker(start, 'NA'), 'NI')
-    const kept = setDealer(picked, SAMPLE_PLAYERS, 'CU') // Nacho and Curran sit
-    expect(kept.roles.NA).toBe('sitting')
-    expect(kept.roles.NI).toBe('partner')
-    const both = setDealer(picked, SAMPLE_PLAYERS, 'ST') // Nicki and Steph sit
-    expect(both.roles.NA).toBe('picker')
-    expect(both.roles.NI).toBe('sitting')
-  })
-
-  it('Make dealer resets manual sitting changes', () => {
-    const h = setDealer(setRole(start, 'NA', 'sitting'), SAMPLE_PLAYERS, 'CO')
     expect(rolesInOrder(h)).toEqual(rolesInOrder(start))
+    expect(withRole(h, 'sitting')).toEqual(['CO', 'BP'])
   })
 
-  it('Make dealer skips players who have left', () => {
-    const g = leaveGame(newGame(), 'ST') // 6 active: only the dealer sits
-    const h = setDealer(draftNextHand(g), g.players, 'NI')
-    expect(withRole(h, 'sitting')).toEqual(['NI', 'ST'])
+  it('Make dealer keeps the Picker, Partner and any manual sitting changes', () => {
+    const picked = setRole(togglePartner(togglePicker(start, 'NA'), 'NI'), 'CU', 'sitting')
+    const h = setDealer(picked, 'CU')
+    expect(h.roles).toEqual(picked.roles)
+    expect(h.dealerId).toBe('CU')
+  })
+
+  it('the next new hand still works out its dealer and sitters from the last hand’s dealer', () => {
+    let g = newGame()
+    // Hand 1: Commy was due to deal, but Nicki is made dealer. Sitters stay Commy and Big P.
+    const h1 = togglePicker(setDealer(draftNextHand(g), 'NI'), 'NA')
+    g = recordHand(g, h1)
+    const h2 = draftNextHand(g)
+    expect(h2.dealerId).toBe('ST') // the seat after Nicki
+    expect(withRole(h2, 'sitting')).toEqual(['NI', 'ST']) // Steph deals → Nicki and Steph sit
   })
 })
 

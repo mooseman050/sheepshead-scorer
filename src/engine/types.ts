@@ -56,7 +56,11 @@ export interface Game {
   /** Players in seat order: seat 1 first. */
   players: Player[]
   entries: Entry[]
-  /** Times "Nobody picked" was pressed on the hand being played now. */
+  /**
+   * How much the scorekeeper raised the current hand's multiplier above its
+   * starting multiplier (each tap = one "nobody picked" re-deal). Reset to 0
+   * when a hand is scored. Can be negative if the multiplier was typed lower.
+   */
   currentPasses: number
   /** Scheduled doublers still to come (SPEC 3.7). */
   doublersLeft: number
