@@ -40,6 +40,14 @@ export function togglePartner(hand: HandEntry, playerId: PlayerId): HandEntry {
 }
 
 /**
+ * The 🪑 button: marks the player as Sitting, or back in as a Defender if they
+ * were sitting. (Tapping P or ★ on a sitting player puts them in with that role.)
+ */
+export function toggleSitting(hand: HandEntry, playerId: PlayerId): HandEntry {
+  return setRole(hand, playerId, hand.roles[playerId] === 'sitting' ? 'defender' : 'sitting')
+}
+
+/**
  * "Make dealer": moves the dealer marker only. Who sits is NOT worked out
  * again; the scorekeeper changes sitters by hand (press and hold → Sitting).
  * The next new hand still works out its dealer and sitters from this hand's dealer.

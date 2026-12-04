@@ -42,10 +42,19 @@ export function lastHand(game: Game): HandEntry | undefined {
   return undefined
 }
 
-/** Who deals the hand being played now. */
-export function currentDealer(game: Game): PlayerId {
+/** Who deals next by the usual rotation: the next active seat after the last hand's dealer. */
+export function rotationDealer(game: Game): PlayerId {
   const last = lastHand(game)
   return last ? nextDealer(game.players, last.dealerId) : firstDealer(game.players)
+}
+
+/**
+ * Who deals the hand being played now: the player the scorekeeper chose in the
+ * score view (if they're still in the game), otherwise the usual rotation.
+ */
+export function currentDealer(game: Game): PlayerId {
+  const chosen = game.players.find((p) => p.id === game.nextDealerId)
+  return chosen?.active ? chosen.id : rotationDealer(game)
 }
 
 /** The number of the hand being played now (passes don't change it). */

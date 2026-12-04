@@ -11,6 +11,7 @@ import {
   addOneToNextMultiplier,
   recordHand,
   setBump,
+  setNextDealer,
   togglePartner,
   togglePicker,
   startNewGame,
@@ -74,7 +75,10 @@ const renderGame = (game: Game, unit: ScoreUnit = 'points') =>
         onHome={noop}
       />,
     ),
-  ).replace(/<span class="status-part">([^<]*)<\/span>/g, '$1') // read the status bar as one line
+  )
+    // read the status bar as one line
+    .replace(/<button type="button" class="dealer-tap"[^>]*>(.*?)<span class="dealer-caret"[^>]*>▾<\/span><\/button>/g, '$1')
+    .replace(/<span class="status-part">([^<]*)<\/span>/g, '$1')
 
 describe('score view', () => {
   it('new game: status bar, nickname header in seat order, no rows yet, Score next hand', () => {
@@ -157,8 +161,14 @@ describe('hand scoring screen', () => {
     expect(html.match(/aria-label="dealer">D</g)).toHaveLength(1)
     expect(html.match(/>Sitting</g)).toHaveLength(2)
     expect(html.match(/>Defender</g)).toHaveLength(5)
-    expect(html.match(/role-button picker/g)).toHaveLength(5) // only playing players get P and ★
-    expect(html.match(/role-button partner/g)).toHaveLength(5)
+    // Every player gets P, ★ and 🪑, sitting or not.
+    expect(html.match(/role-button picker/g)).toHaveLength(7)
+    expect(html.match(/role-button partner/g)).toHaveLength(7)
+    expect(html.match(/role-button sitting/g)).toHaveLength(7)
+    // 🪑 is pressed for the two sitters (Commy and Big P), not for the others.
+    expect(html.match(/class="role-button sitting" aria-pressed="true"/g)).toHaveLength(2)
+    expect(html).toContain('aria-pressed="true" aria-label="Commy is sitting">🪑</button>')
+    expect(html).toContain('aria-pressed="false" aria-label="Nacho is sitting">🪑</button>')
     expect(html).toMatch(/aria-checked="true"[^>]*>Normal</)
     expect(html).toContain('>x1<')
   })
@@ -256,6 +266,29 @@ describe('score view: money, passes and doublers (Phase 5)', () => {
     game = recordHand(game, togglePicker(draftNextHand(game), 'CO'))
     html = renderGame(game)
     expect(html).toContain('<td class="cell out">−4</td>') // Steph gray at her old score
+  })
+})
+
+describe('score view: choosing the dealer', () => {
+  it('"Dealer: …" in the command box is a button showing the chosen dealer’s full name', () => {
+    const game = setNextDealer(buildSampleGame(), 'NI')
+    const raw = text(
+      renderToString(
+        <GameScreen
+          game={game}
+          onChange={noop}
+          unit="points"
+          onToggleUnit={noop}
+          onScoreHand={noop}
+          onEditHand={noop}
+          onPayment={noop}
+          onPlayers={noop}
+          onHome={noop}
+        />,
+      ),
+    )
+    expect(raw).toContain('class="dealer-tap" aria-label="Dealer: Nicki. Tap to choose who deals next."')
+    expect(renderGame(game)).toContain('Hand 7 · Dealer: Nicki')
   })
 })
 

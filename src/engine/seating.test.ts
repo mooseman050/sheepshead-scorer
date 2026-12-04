@@ -1,4 +1,4 @@
-// Dealer and sitting defaults (SPEC 3.1, 3.2) and leaving (SPEC 3.10, 6.3).
+// Dealer and sitting defaults (SPEC 3.1, 3.2) and leaving (SPEC 3.10, 6.4).
 import { describe, expect, it } from 'vitest'
 import {
   canScoreNewHand, checkLeave, createGame, leaveMessage, recordPayment, draftNextHand, gameStatus, leaveGame, recordHand, rejoinGame, statusLine,
@@ -52,7 +52,7 @@ describe('dealer (SPEC 3.1)', () => {
   })
 })
 
-describe('SPEC 6.3 leaving and rejoining', () => {
+describe('SPEC 6.4 leaving and rejoining', () => {
   // The sample game, Steph leaves, then hands 7–10 are scored so Nicki deals hand 11.
   const before = buildSampleGame()
   let g = leaveGame(before, 'ST')
@@ -107,7 +107,7 @@ describe('SPEC 6.3 leaving and rejoining', () => {
   })
 })
 
-describe('leaving: rules and the status bar (SPEC 3.10, 6.3)', () => {
+describe('leaving: rules and the status bar (SPEC 3.10, 6.4)', () => {
   it('Steph leaving: 6 active remain; the status bar skips her seat', () => {
     // Sample game; after hand 6 (OS dealt) and hand 7 (BP), CO, NA, CU deal 8–10; Nicki deals 11.
     let g = leaveGame(buildSampleGame(), 'ST')

@@ -7,8 +7,11 @@ import {
   addOneToNextMultiplier,
   canScoreNewHand,
   checkMultiplier,
+  currentDealer,
   currentMultiplier,
+  dealerChoices,
   scoreGrid,
+  setNextDealer,
   setNextMultiplier,
   statusBar,
   upcomingDoublerRows,
@@ -33,7 +36,7 @@ interface Props {
   onPayment: (index: number | null) => void
   onPlayers: () => void
   onHome: () => void
-  /** A row to scroll to and highlight (the hand just edited). Otherwise opens at the bottom. */
+  /** A row to highlight (the hand just edited). The view still opens at the last scored row. */
   focusIndex?: number | null
 }
 
@@ -59,6 +62,7 @@ export function GameScreen({
   const [nameShown, setNameShown] = useState<Player | null>(null)
   const [doublersOpen, setDoublersOpen] = useState(false)
   const [padOpen, setPadOpen] = useState(false)
+  const [dealerOpen, setDealerOpen] = useState(false)
   const upcoming = upcomingDoublerRows(game)
   const columns = game.players.length + 2
   const lastIndex = rows.length > 0 ? rows[rows.length - 1].index : null
@@ -69,23 +73,57 @@ export function GameScreen({
     () => onChange(addOneToNextMultiplier(game)),
   )
 
-  // Scroll so the last scored row sits just above the command box. Upcoming
-  // doubler rows stay out of view below it. After editing, show the edited row.
+  // Scroll so the last scored row is fully visible, its bottom edge right at
+  // the top of the command box, every time the score view opens (including
+  // after scoring or editing a hand). Upcoming doubler rows stay out of view
+  // below it. A hand that was just edited flashes if it's on screen.
+  //
+  // Phones can still be settling the layout when the screen first appears
+  // (fonts, the address bar, row heights), so the scroll is done again after
+  // the next frames and whenever the grid changes size, until the
+  // scorekeeper touches the grid themselves.
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    const focused = focusIndex === null ? null : el.querySelector(`[data-index="${focusIndex}"]`)
-    if (focused) {
-      focused.scrollIntoView({ block: 'center', inline: 'nearest' })
-      return
+    let userScrolled = false
+
+    function align() {
+      if (!el || userScrolled) return
+      const last = el.querySelector<HTMLElement>('[data-last]')
+      if (!last) {
+        el.scrollTop = 0
+        return
+      }
+      const box = el.getBoundingClientRect()
+      // clientHeight leaves out a sideways scrollbar, if there is one.
+      const visibleBottom = box.top + el.clientTop + el.clientHeight
+      el.scrollTop += Math.ceil(last.getBoundingClientRect().bottom - visibleBottom)
     }
-    const last = el.querySelector('[data-last]')
-    if (!last) {
-      el.scrollTop = 0
-      return
+
+    align()
+    let frame = requestAnimationFrame(() => {
+      align()
+      frame = requestAnimationFrame(align)
+    })
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => align())
+    resize?.observe(el)
+    const table = el.querySelector('table')
+    if (table) resize?.observe(table)
+    // Stop re-aligning once the scorekeeper scrolls the grid themselves.
+    const stop = () => {
+      userScrolled = true
     }
-    el.scrollTop += last.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom
-  }, [focusIndex, rows.length, upcoming.length])
+    el.addEventListener('touchstart', stop, { passive: true })
+    el.addEventListener('wheel', stop, { passive: true })
+    el.addEventListener('pointerdown', stop)
+    return () => {
+      cancelAnimationFrame(frame)
+      resize?.disconnect()
+      el.removeEventListener('touchstart', stop)
+      el.removeEventListener('wheel', stop)
+      el.removeEventListener('pointerdown', stop)
+    }
+  }, [rows.length, upcoming.length])
 
   useEffect(() => {
     if (!nameShown) return
@@ -204,7 +242,18 @@ export function GameScreen({
       <footer className="score-footer">
         <div className="status-row" role="status">
           <div className="status-bar">
-            <span className="status-part">{bar.hand} ·</span> <span className="status-part">{bar.dealer}</span>
+            <span className="status-part">{bar.hand} ·</span>{' '}
+            <button
+              type="button"
+              className="dealer-tap"
+              aria-label={`${bar.dealer}. Tap to choose who deals next.`}
+              onClick={() => setDealerOpen(true)}
+            >
+              <span className="status-part">{bar.dealer}</span>
+              <span className="dealer-caret" aria-hidden="true">
+                ▾
+              </span>
+            </button>
           </div>
           <button type="button" className="button home-button" onClick={onHome}>
             Home
@@ -263,6 +312,18 @@ export function GameScreen({
         />
       )}
 
+      {dealerOpen && (
+        <DealerPicker
+          players={dealerChoices(game)}
+          current={currentDealer(game)}
+          onPick={(id) => {
+            onChange(setNextDealer(game, id))
+            setDealerOpen(false)
+          }}
+          onClose={() => setDealerOpen(false)}
+        />
+      )}
+
       {doublersOpen && (
         <DoublersDialog game={game} onChange={onChange} onClose={() => setDoublersOpen(false)} />
       )}
@@ -278,5 +339,51 @@ function Cell({ cell, unit }: { cell: GridCell; unit: ScoreUnit }) {
       {formatScore(cell.total, unit)}
       {marks && <sup>{marks}</sup>}
     </td>
+  )
+}
+
+/** Tap "Dealer: …" in the command box → pick who deals the next hand. */
+function DealerPicker({
+  players,
+  current,
+  onPick,
+  onClose,
+}: {
+  players: Player[]
+  current: string
+  onPick: (id: string) => void
+  onClose: () => void
+}) {
+  return (
+    <div className="overlay sheet-overlay" onClick={onClose}>
+      <div
+        className="dialog sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dealer-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="dealer-title">Who deals next?</h2>
+        <div className="menu-buttons">
+          <div className="dealer-choices">
+            {players.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`button menu-button${p.id === current ? ' current' : ''}`}
+              aria-pressed={p.id === current}
+              onClick={() => onPick(p.id)}
+            >
+              {p.name}
+              {p.id === current && ' ✓'}
+            </button>
+          ))}
+          </div>
+          <button type="button" className="button link" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
