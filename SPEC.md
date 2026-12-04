@@ -1,8 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.3 · Dec 3, 2026
+**Version:** 0.4 · Dec 4, 2026
 **Status:** Phase 0 done. Building Phase 1 (scoring engine). This file is the source of truth for the app.
 
+**Changes in v0.4:** payments must be in $0.25 steps.
 **Changes in v0.3:** a passed scheduled doubler goes to x3 (confirmed); P / ★ role buttons chosen, to be tried in Phase 3; leaving the game no longer includes settling up, which stays a separate manual payment.
 **Changes in v0.2:** confirmed scoring for a picker who goes alone; "Nobody picked" re-deal flow; scheduled doublers with a countdown; leaving and rejoining; 2-letter nicknames; hands can be edited but never deleted; past games are view-only; one-tap role buttons replace single/double tap.
 
@@ -131,6 +132,7 @@ The group can decide "the next **Z** hands are doublers," for example a last rou
 At any time, record "**A pays B $X**":
 - A's score goes **up** by X ÷ $0.25 points; B's score goes **down** by the same amount.
 - Example: Mike pays Dan $2 → Mike +8, Dan −8.
+- Amounts go in **steps of $0.25** (e.g. $1.00, $1.25), so every score stays a whole number of points. Other amounts are refused with a reason.
 - A payment appears as its own row in the score view, marked `$`. It does **not** change the dealer or the doubler count.
 
 ### 3.10 Leaving and rejoining
@@ -333,3 +335,4 @@ None right now.
 - 2-letter nicknames, defined along with the real name.
 - Editing a past hand's dealer doesn't change later hands.
 - Past games are view-only.
+- Payments must be in $0.25 steps, so scores are always whole points.

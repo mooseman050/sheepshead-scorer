@@ -1,5 +1,6 @@
 // Hand checks (SPEC 5.4): when can a hand be scored?
 import { PLAYERS_PER_HAND } from './seating'
+import { CENTS_PER_POINT } from './totals'
 import type { Check, HandEntry, PaymentEntry, Player } from './types'
 
 function plural(n: number, word: string): string {
@@ -49,6 +50,10 @@ export function checkPayment(payment: PaymentEntry, players: Player[]): Check {
   }
   if (!Number.isInteger(payment.amountCents) || payment.amountCents <= 0) {
     return { ok: false, reason: 'Enter an amount more than $0' }
+  }
+  // Payments go in $0.25 steps so every score stays a whole number of points (SPEC 3.9).
+  if (payment.amountCents % CENTS_PER_POINT !== 0) {
+    return { ok: false, reason: 'Payments go in steps of $0.25 (like $1.00, $1.25, $1.50)' }
   }
   return { ok: true }
 }

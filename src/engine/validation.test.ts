@@ -85,4 +85,13 @@ describe('payment checks', () => {
     expect(() => recordPayment(game, 'CO', 'NA', 0)).toThrow('Enter an amount more than $0')
     expect(() => recordPayment(game, 'CO', 'XX', 100)).toThrow('Choose who pays and who gets paid')
   })
+
+  it('requires $0.25 steps', () => {
+    for (const cents of [10, 110, 199, 201]) {
+      expect(() => recordPayment(game, 'CO', 'NA', cents)).toThrow('Payments go in steps of $0.25')
+    }
+    for (const cents of [25, 50, 125, 575]) {
+      expect(() => recordPayment(game, 'CO', 'NA', cents)).not.toThrow()
+    }
+  })
 })
