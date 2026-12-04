@@ -6,7 +6,9 @@ import {
   currentTotals,
   draftNextHand,
   handForEdit,
+  addDoublers,
   leaveGame,
+  nobodyPicked,
   recordHand,
   setBump,
   togglePartner,
@@ -16,8 +18,11 @@ import {
   type HandEntry,
 } from './engine'
 import { buildSampleGame, SAMPLE_PLAYERS } from './engine/sampleGame'
+import { type ScoreUnit } from './format'
 import { GameScreen } from './screens/GameScreen'
 import { HandScreen } from './screens/HandScreen'
+import { PaymentScreen } from './screens/PaymentScreen'
+import { PlayersScreen } from './screens/PlayersScreen'
 import { SetupScreen } from './screens/SetupScreen'
 import { StartScreen } from './screens/StartScreen'
 
@@ -54,12 +59,22 @@ describe('setup screen', () => {
   })
 })
 
-const renderGame = (game: Game) =>
+const renderGame = (game: Game, unit: ScoreUnit = 'points') =>
   text(
     renderToString(
-      <GameScreen game={game} onScoreHand={noop} onEditHand={noop} onPlayers={noop} onHome={noop} />,
+      <GameScreen
+        game={game}
+        onChange={noop}
+        unit={unit}
+        onToggleUnit={noop}
+        onScoreHand={noop}
+        onEditHand={noop}
+        onPayment={noop}
+        onPlayers={noop}
+        onHome={noop}
+      />,
     ),
-  )
+  ).replace(/<span class="status-part">([^<]*)<\/span>/g, '$1') // read the status bar as one line
 
 describe('score view', () => {
   it('new game: status bar, nickname header in seat order, no rows yet, Score next hand', () => {
@@ -99,8 +114,9 @@ describe('score view', () => {
   })
 
   it('Score next hand is disabled, with the reason, when fewer than 5 are active', () => {
-    let game = startNewGame(SAMPLE_PLAYERS, '2026-12-04')
-    game = leaveGame(leaveGame(leaveGame(game, 'NA'), 'CU'), 'NI')
+    // Leaving is refused below 5 players, so this game is built by hand (e.g. an old save).
+    const game = startNewGame(SAMPLE_PLAYERS, '2026-12-04')
+    game.players = game.players.map((p) => (['NA', 'CU', 'NI'].includes(p.id) ? { ...p, active: false } : p))
     const html = renderGame(game)
     expect(html).toContain('Only 4 active players — need at least 5 to score')
     expect(html).toMatch(/disabled="">Score next hand/)
@@ -190,5 +206,97 @@ describe('hand scoring screen', () => {
     expect(html).toMatch(/class="bump-box checked/)
     expect(html).toContain('<span>Score −1</span>') // Curran before hand 2
     expect(html).toContain('>−4<') // Curran's preview: bumped picker
+  })
+})
+
+describe('score view: money, passes and doublers (Phase 5)', () => {
+  it('Points / $ toggle: SPEC 6.1 totals after the payment in dollars', () => {
+    const html = renderGame(buildSampleGame(), 'money')
+    expect(html).toContain('<td class="cell up">−$5.50</td>') // Big P after the payment
+    expect(html).toContain('<td class="cell down">$0.50</td>') // Commy after the payment
+    expect(html).toContain('<span class="on">$</span>')
+    expect(renderGame(buildSampleGame())).toContain('<span class="on">Points</span>')
+  })
+
+  it('has Nobody picked, Doublers, Payment and Players buttons; Undo pass only after a pass', () => {
+    const game = buildSampleGame()
+    const html = renderGame(game)
+    for (const label of ['Nobody picked', 'Doublers', 'Payment', 'Players']) expect(html).toContain(`>${label}<`)
+    expect(html).not.toContain('Undo pass')
+    expect(renderGame(nobodyPicked(game))).toContain('>Undo pass<')
+  })
+
+  it('status bar: bold badge for x2 and more; Doublers left hidden at 0', () => {
+    const game = buildSampleGame()
+    expect(renderGame(game)).not.toContain('multiplier-badge')
+    expect(renderGame(game)).not.toContain('Doublers left')
+    const html = renderGame(nobodyPicked(addDoublers(game, 2)))
+    expect(html).toContain('Hand 7 · Dealer: Big P · <span class="multiplier-badge">x3 TRIPLER</span> · Doublers left: 2')
+  })
+
+  it('payment rows can be tapped to edit', () => {
+    expect(renderGame(buildSampleGame())).toContain('aria-label="Payment BP → CO $2.00. Tap to edit or remove."')
+  })
+
+  it('a player who left: slim "Steph left" row, grayed column, and a "Steph rejoined" row', () => {
+    let game = leaveGame(buildSampleGame(), 'ST')
+    let html = renderGame(game)
+    expect(html).toContain('<tr class="status-note leave" data-index="7"><td colSpan="9"><span>Steph left</span>')
+    expect(html).toContain('<th scope="col" class="left-game">')
+    game = recordHand(game, togglePicker(draftNextHand(game), 'CO'))
+    html = renderGame(game)
+    expect(html).toContain('<td class="cell out">−4</td>') // Steph gray at her old score
+  })
+})
+
+describe('hand scoring screen: Nobody picked', () => {
+  const game = buildSampleGame()
+  const props = { players: game.players, scoresBefore: currentTotals(game), onScore: noop, onCancel: noop }
+
+  it('shows Nobody picked for a new hand', () => {
+    const html = text(renderToString(<HandScreen {...props} initialHand={draftNextHand(game)} onNobodyPicked={noop} />))
+    expect(html).toContain('Nobody picked')
+  })
+
+  it('not when editing an old hand', () => {
+    const html = text(renderToString(<HandScreen {...props} initialHand={handForEdit(game, 1).hand} editing />))
+    expect(html).not.toContain('Nobody picked')
+  })
+})
+
+describe('payment form', () => {
+  const game = buildSampleGame()
+
+  it('new payment: from, to, amount with $1 / $2 / $5, and a reason until it’s filled in', () => {
+    const html = text(renderToString(<PaymentScreen players={game.players} initial={null} onSave={noop} onCancel={noop} />))
+    expect(html).toContain('Who pays?')
+    expect(html).toContain('Who gets paid?')
+    for (const quick of ['$1', '$2', '$5']) expect(html).toContain(`>${quick}</button>`)
+    expect(html).toContain('Choose who pays')
+    expect(html).not.toContain('Remove this payment')
+  })
+
+  it('editing the SPEC 6.1 payment: filled in, with the point change preview and Remove', () => {
+    const payment = game.entries[6]
+    if (payment.kind !== 'payment') throw new Error('expected a payment')
+    const html = text(
+      renderToString(<PaymentScreen players={game.players} initial={payment} onSave={noop} onRemove={noop} onCancel={noop} />),
+    )
+    expect(html).toContain('Edit payment')
+    expect(html).toContain('value="2.00"')
+    expect(html).toMatch(/aria-pressed="true"><span class="pick-name">Big P/)
+    expect(html).toContain('+8 points')
+    expect(html).toContain('−8 points')
+    expect(html).toContain('Big P pays Commy $2.00')
+    expect(html).toContain('Remove this payment')
+  })
+})
+
+describe('players screen: leaving and rejoining', () => {
+  it('a player who left shows Rejoin and their score', () => {
+    const game = leaveGame(buildSampleGame(), 'ST')
+    const html = text(renderToString(<PlayersScreen game={game} onChange={noop} onDone={noop} />))
+    expect(html).toContain('Left the game · score −4')
+    expect(html).toContain('>Rejoin<')
   })
 })

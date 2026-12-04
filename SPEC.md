@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.7 · Dec 4, 2026
-**Status:** Phases 0–3 done. Building Phase 4 (score view and editing hands). This file is the source of truth for the app.
+**Version:** 0.8 · Dec 4, 2026
+**Status:** Phases 0–4 done. Building Phase 5 (money, payments, doublers, leaving). This file is the source of truth for the app.
+
+**Changes in v0.8:** a slim row in the grid notes when someone leaves or rejoins (e.g. `Steph left`), changed from no row; the multiplier badge names (x2 DOUBLER, x3 TRIPLER, x4 QUADRUPLER, then x5, x6 …); "Doublers left" is hidden at 0; leaving is refused if fewer than 5 active players would remain; players who left can still pay or be paid.
 
 **Changes in v0.7:** payment rows show who paid whom and how much (e.g. `BP → CO $2.00`); score view details (sideways scrolling with frozen left columns when it doesn't fit, tap a nickname for the full name); editing details (only asks when points change, who is listed when editing an old hand).
 
@@ -144,7 +146,8 @@ At any time, record "**A pays B $X**":
 - **Leaving doesn't settle up and doesn't change anyone's score.** Settling up is a separate, manual step using a payment (3.9), since a player may come back.
 - After they leave, their column stays, grayed out, with their current score. They're skipped in the deal order and in the "who sits" calculation.
 - A player who left can **rejoin** with whatever score they had; they go back into the rotation at their seat.
-- At least 5 active players are needed to keep scoring.
+- At least 5 active players are needed to keep scoring, so a player **can't leave** if fewer than 5 active players would remain. The app says why.
+- A player who left can still pay or be paid (to settle up).
 
 ---
 
@@ -180,14 +183,15 @@ At any time, record "**A pays B $X**":
 A grid:
 - **Header row:** player **nicknames**, one column per seat, seat 1 on the left. Stays visible while scrolling. Tapping a nickname shows the full name.
 - **Left columns:** hand number, then a **code column**.
-- **One row per entry** (hand or payment), newest at the bottom. Opens scrolled to the bottom; scroll up for history. Leave/rejoin markers don't get a row.
+- **One row per entry** (hand or payment), newest at the bottom. Opens scrolled to the bottom; scroll up for history.
+- **Leave/rejoin** gets a slim note row with no scores, e.g. `Steph left` or `Steph rejoined`. From that point the player's column is gray until they rejoin.
 - Each cell shows that player's **running total after that entry**.
 - **Payment rows** show `$` in the code column and a short line saying who paid whom and how much, e.g. `BP → CO $2.00`, so nobody wonders later what the row was.
 - Must fit **9 players with 4-character nicknames** on a narrow phone (360 pixels wide). When the columns don't fit, the grid scrolls sideways with the hand number and code columns frozen on the left.
 
 **Status bar** (always visible above the buttons), for example:
 `Hand 8 · Dealer: Nicki · x3 TRIPLER · Doublers left: 2`
-When the next hand is x2 or more, the multiplier is shown in a bold, colored badge so nobody misses it.
+When the next hand is x2 or more, the multiplier is shown in a bold, colored badge so nobody misses it: `x2 DOUBLER`, `x3 TRIPLER`, `x4 QUADRUPLER`, then just `x5`, `x6` … At x1 there is no badge. "Doublers left" is hidden when it's 0.
 
 **Cell markers and colors:**
 | Marker | Meaning |
@@ -214,10 +218,10 @@ Codes combine, e.g. `x2 B NS`.
 **Buttons on this screen:**
 - **Score next hand** (big)
 - **Nobody picked**: adds one pass to the current hand (x1 → x2 → x3 …). When passes > 0, an **Undo pass** button appears next to it.
-- **Doublers**: "Add doublers" with quick buttons (**+1**, **+5**, **+1 round** = one per active player) and a number pad to set or clear the count.
-- **Points / $** toggle, **Payment**, **Players**, **Menu** (end game, backup, settings)
+- **Doublers**: "Add doublers" with quick buttons (**+1**, **+5**, **+1 round** = one per active player) and a number pad to set the count to any number (0 cancels).
+- **Points / $** toggle, **Payment**, **Players**, **Home**. *(Menu with end game, backup and settings comes in Phase 6.)*
 
-**Editing:** tap any hand row → opens that hand in the hand scoring view (5.4), filled in exactly as it was entered, with each player's score before that hand. **Cancel** leaves it unchanged. If **Score** would change anyone's points, ask "Are you sure you want to change hand #N? Scores after it will be recalculated." (If no points change, e.g. only the dealer was fixed, it saves without asking.) Every later row updates. Hands keep their numbers and their recorded dealers. There is no delete for hands. After saving, the score view scrolls to the changed row. Tapping a payment row opens the payment form to edit it or remove it *(Phase 5)*.
+**Editing:** tap any hand row → opens that hand in the hand scoring view (5.4), filled in exactly as it was entered, with each player's score before that hand. **Cancel** leaves it unchanged. If **Score** would change anyone's points, ask "Are you sure you want to change hand #N? Scores after it will be recalculated." (If no points change, e.g. only the dealer was fixed, it saves without asking.) Every later row updates. Hands keep their numbers and their recorded dealers. There is no delete for hands. After saving, the score view scrolls to the changed row. Tapping a payment row opens the payment form to edit it or remove it (removing asks first).
 - Editing an old hand lists the players who were at the table for that hand: someone who left later is shown, someone added later isn't. **Make dealer** while editing uses today's seat order.
 
 ### 5.4 Hand scoring view (portrait)
@@ -246,7 +250,7 @@ Players listed in seat order, each showing full name, `D` badge if dealing, **sc
 - **Result selector:** swipe or tap left/right between **Normal ↔ No Schneider ↔ Trickless**.
 - **Bump checkbox:** tap to check, tap to uncheck. Checking it plays the bump celebration (5.8). Until Phase 6, it's a quick shake.
 - **Multiplier button:** shows the current multiplier (e.g. `x2`); each tap adds one. Press and hold → number pad to type any value (also the way to go back down). Used for manual fixes; normally the multiplier is set by "Nobody picked" and scheduled doublers.
-- **Nobody picked** button here too: adds one pass and goes back to the score view (same dealer, same hand). *(Comes with Nobody picked in Phase 5.)*
+- **Nobody picked** button here too: adds one pass and goes back to the score view (same dealer, same hand). Only when scoring a new hand, not when editing an old one.
 
 **Score preview:** before saving, show each player's +/− for this hand next to their name, so mistakes are caught before they're saved. It updates with every change, and appears once the hand can be scored (one Picker, 5 players in); before that the numbers wouldn't mean anything.
 
@@ -262,11 +266,11 @@ After scoring → passes reset to 0; if doublers were left, the count goes down 
 - **Add a player** any time; they go to the last seat and start at 0. A game can't have more than 9 players.
 - **Edit** a player's name or nickname.
 - **Reorder seats** by drag and drop at any time. Past hands are unchanged; future dealer rotation follows the new order.
-- **Leave game:** asks for confirmation, then marks the player as left (3.10). It does **not** record any payment; settling up is done separately with the **Payment** button.
+- **Leave game** (tap ✎ on the player): asks for confirmation, then marks the player as left (3.10). It does **not** record any payment; settling up is done separately with the **Payment** button. Not allowed if fewer than 5 active players would remain; the reason is shown.
 - **Rejoin:** puts a player who left back in the rotation with their existing score.
 
 ### 5.6 Payment form
-From player → To player → amount in dollars (with quick buttons: $1, $2, $5). Shows the point change before saving.
+From player → To player → amount in dollars (with quick buttons: $1, $2, $5). Shows the point change before saving. Every player is listed, including those who left. When editing a payment, it can also be removed.
 
 ### 5.7 Past games
 List of saved games by date with final totals. Opening one shows its score view **read-only** (no editing). Delete a whole past game with confirmation.
@@ -299,12 +303,12 @@ Checks for each row: the totals add up to 0. In money after the payment: Commy $
 **More alone-loss tests:** alone, Bump NS, x1 → picker −16, each of the 4 defenders +4. Alone, Bump TL, x2 → picker −48, each defender +12.
 
 ### 6.2 Passing and doublers
-1. No doublers scheduled. Hand 8, Commy deals. **Nobody picked** → status shows `Hand 8 · Dealer: Commy · x2`. Nobody picked again → `x3`. **Undo pass** → `x2`. Hand scored at x2 → hand 9 starts at x1, dealer Nacho.
+1. No doublers scheduled. Hand 8, Commy deals. **Nobody picked** → status shows `Hand 8 · Dealer: Commy · x2 DOUBLER`. Nobody picked again → `x3 TRIPLER`. **Undo pass** → `x2 DOUBLER`. Hand scored at x2 → hand 9 starts at x1 (no badge), dealer Nacho.
 2. **Add 3 doublers** → status `Doublers left: 3`, next hand x2. Hand scored → `Doublers left: 2`. Next hand: **Nobody picked** → x3 (count stays at 2). Scored at x3 → `Doublers left: 1`. Next hand scored at x2 → `Doublers left: 0`, next hand x1.
 3. With 1 doubler left, **+5** → `Doublers left: 6`.
 
 ### 6.3 Leaving
-Steph (seat 5) leaves without settling up; her score stays as it was and no payment row is added. 6 active players remain. Nicki (seat 4) deals → OS, Big P, Commy, Nacho, Curran play; only Nicki sits; Steph's column is grayed. Next dealer is **OS** (seat 6), because seat 5 is skipped. If Steph rejoins, she keeps her old score and is back in the rotation at seat 5.
+Steph (seat 5) leaves without settling up; her score stays as it was and no payment row is added (a slim `Steph left` row notes it). 6 active players remain. Nicki (seat 4) deals → OS, Big P, Commy, Nacho, Curran play; only Nicki sits; Steph's column is grayed. Next dealer is **OS** (seat 6), because seat 5 is skipped. If Steph rejoins, she keeps her old score and is back in the rotation at seat 5.
 
 ---
 
@@ -318,7 +322,7 @@ Each phase ends with something you can try on your phone.
 | 1. Scoring engine ✅ | The math in section 3 + automated tests from section 6 | All tests pass |
 | 2. New game & players ✅ | Start screen, setup with nicknames, add/reorder players | You can set up a 7-player game |
 | 3. Hand scoring view ✅ | Roles, P/★ buttons, result/bump/multiplier, validation, preview | You can score hands 1–6 from section 6.1 |
-| 4. Score view | Grid, markers, colors, codes, status bar, edit rows | The grid matches section 6.1 exactly |
+| 4. Score view ✅ | Grid, markers, colors, codes, status bar, edit rows | The grid matches section 6.1 exactly |
 | 5. Money, payments, doublers, leaving | $ toggle, payments, Nobody picked + undo, scheduled doublers, leave/rejoin | Sections 6.2 and 6.3 work |
 | 6. Saving & polish | Save/continue, past games (read-only), backup, install to home screen, offline, bump celebration | A full game night on paper + app match |
 | 7. Later | Live read-only view for friends, lifetime stats | — |
@@ -352,5 +356,7 @@ None right now.
 - Hand scoring view: "Make dealer" recalculates the default sitters for the new dealer, keeping the Picker and Partner if they still play. The score preview shows once the hand can be scored.
 - Starting a new game never deletes a game with scored hands; it's kept for Past Games.
 - Payment rows in the score view show who paid whom and how much, e.g. `BP → CO $2.00`.
+- Leaving and rejoining get a slim note row in the grid (changed in v0.8 from no row). Leaving is refused if fewer than 5 active players would remain.
+- Multiplier badge: x2 DOUBLER, x3 TRIPLER, x4 QUADRUPLER, then x5, x6 …
 - Score view: if 9 columns don't fit, the grid scrolls sideways with the hand number and code columns frozen.
 - Editing a hand asks for confirmation only when someone's points would change. Editing an old hand lists the players who were at the table then.

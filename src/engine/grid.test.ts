@@ -61,7 +61,7 @@ describe('score grid matches SPEC 6.1', () => {
 })
 
 describe('score grid: leaving, rejoining and late players', () => {
-  it('leave/rejoin markers get no row; a player who left is gray until they rejoin', () => {
+  it('leave/rejoin markers get a slim note row; a player who left is gray until they rejoin', () => {
     let g = buildSampleGame() // 7 rows
     g = leaveGame(g, 'ST')
     g = recordHand(g, nextHand(g, 'CO', null, 'normal', false)) // hand 7, Big P deals
@@ -69,13 +69,19 @@ describe('score grid: leaving, rejoining and late players', () => {
     g = rejoinGame(g, 'ST')
     g = recordPayment(g, 'NA', 'CU', 100)
     const grid = scoreGrid(g)
-    expect(grid).toHaveLength(10)
-    expect(grid[7].handNumber).toBe(7)
-    expect(grid[7].cells.ST.tone).toBe('out')
-    expect(grid[8].cells.ST.tone).toBe('out') // payment while Steph was gone
-    expect(grid[9].cells.ST.tone).toBe('even') // payment after she rejoined
+    expect(grid.map((r) => r.kind)).toEqual([
+      'hand', 'hand', 'hand', 'hand', 'hand', 'hand', 'payment',
+      'leave', 'hand', 'payment', 'rejoin', 'payment',
+    ])
+    expect(grid[7]).toMatchObject({ kind: 'leave', note: 'Steph left', handNumber: null, code: '', cells: {} })
+    expect(grid[10]).toMatchObject({ kind: 'rejoin', note: 'Steph rejoined', cells: {} })
+    expect(grid[8].handNumber).toBe(7)
+    expect(grid[8].cells.ST.tone).toBe('out')
+    expect(grid[9].cells.ST.tone).toBe('out') // payment while Steph was gone
+    expect(grid[11].cells.ST.tone).toBe('even') // payment after she rejoined
     // Her score never changed.
-    expect(grid.slice(5).map((r) => r.cells.ST.total)).toEqual([-4, -4, -4, -4, -4])
+    const scored = grid.filter((r) => r.kind === 'hand' || r.kind === 'payment')
+    expect(scored.slice(5).map((r) => r.cells.ST.total)).toEqual([-4, -4, -4, -4, -4])
   })
 
   it('a player added later is gray (sitting) in earlier hands, starting at 0', () => {

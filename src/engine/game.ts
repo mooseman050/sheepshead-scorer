@@ -16,6 +16,10 @@ import { checkHand, checkPayment } from './validation'
 export const MIN_PLAYERS = 5
 export const MAX_PLAYERS = 9
 
+function assertOk(check: Check): void {
+  if (!check.ok) throw new Error(check.reason)
+}
+
 /** Starts a game. Everyone starts at 0. */
 export function createGame(players: Player[], date: string): Game {
   return { date, players: [...players], entries: [], currentPasses: 0, doublersLeft: 0 }
@@ -48,12 +52,36 @@ export function addDoublers(game: Game, count: number): Game {
   return setDoublers(game, game.doublersLeft + count)
 }
 
+/** A doublers count must be a whole number, 0 or more (0 = none). */
+export function checkDoublers(count: number): Check {
+  if (!Number.isInteger(count) || count < 0) {
+    return { ok: false, reason: 'Doublers must be a whole number, 0 or more' }
+  }
+  return { ok: true }
+}
+
 /** Sets the scheduled doublers count directly (0 cancels them). */
 export function setDoublers(game: Game, count: number): Game {
-  if (!Number.isInteger(count) || count < 0) {
-    throw new Error('Doublers must be a whole number, 0 or more')
-  }
+  assertOk(checkDoublers(count))
   return { ...game, doublersLeft: count }
+}
+
+/** "+1 round" of doublers: one hand for each active player, so everyone deals once. */
+export function doublersPerRound(game: Game): number {
+  return activePlayers(game.players).length
+}
+
+/** Names for big multipliers (SPEC 5.3 status bar). Above x4 it's just the number. */
+const MULTIPLIER_NAMES: Record<number, string> = { 2: 'DOUBLER', 3: 'TRIPLER', 4: 'QUADRUPLER' }
+
+/**
+ * The status bar badge for a multiplier: "x2 DOUBLER", "x3 TRIPLER",
+ * "x4 QUADRUPLER", then "x5", "x6"… For x1 there is no badge (null).
+ */
+export function multiplierBadge(multiplier: number): string | null {
+  if (multiplier < 2) return null
+  const name = MULTIPLIER_NAMES[multiplier]
+  return name ? `x${multiplier} ${name}` : `x${multiplier}`
 }
 
 // ---- Status --------------------------------------------------------------
@@ -75,6 +103,35 @@ export function gameStatus(game: Game): GameStatus {
     passes: game.currentPasses,
     doublersLeft: game.doublersLeft,
   }
+}
+
+/** The status bar's pieces, ready to show. Missing pieces are null. */
+export interface StatusBar {
+  /** "Hand 8" */
+  hand: string
+  /** "Dealer: Commy" */
+  dealer: string
+  /** "x3 TRIPLER", or null at x1. */
+  badge: string | null
+  /** "Doublers left: 2", or null when there are none. */
+  doublers: string | null
+}
+
+export function statusBar(game: Game): StatusBar {
+  const status = gameStatus(game)
+  const dealer = game.players.find((p) => p.id === status.dealerId)
+  return {
+    hand: `Hand ${status.handNumber}`,
+    dealer: `Dealer: ${dealer?.name ?? '?'}`,
+    badge: multiplierBadge(status.multiplier),
+    doublers: status.doublersLeft > 0 ? `Doublers left: ${status.doublersLeft}` : null,
+  }
+}
+
+/** The status bar as one line, e.g. "Hand 8 · Dealer: Commy · x3 TRIPLER · Doublers left: 2". */
+export function statusLine(game: Game): string {
+  const bar = statusBar(game)
+  return [bar.hand, bar.dealer, bar.badge, bar.doublers].filter(Boolean).join(' · ')
 }
 
 // ---- Hands ---------------------------------------------------------------
@@ -104,10 +161,6 @@ export function canScoreNewHand(game: Game): Check {
     }
   }
   return { ok: true }
-}
-
-function assertOk(check: Check): void {
-  if (!check.ok) throw new Error(check.reason)
 }
 
 /**
@@ -182,8 +235,27 @@ function setActive(game: Game, playerId: PlayerId, active: boolean): Game {
   }
 }
 
+/**
+ * Can this player leave? Not if fewer than 5 active players would remain,
+ * because a hand needs 5 players (SPEC 3.10).
+ */
+export function checkLeave(game: Game, playerId: PlayerId): Check {
+  const player = game.players.find((p) => p.id === playerId)
+  if (!player) return { ok: false, reason: 'That player is not in this game' }
+  if (!player.active) return { ok: false, reason: `${player.name} already left` }
+  const remaining = activePlayers(game.players).length - 1
+  if (remaining < PLAYERS_PER_HAND) {
+    return {
+      ok: false,
+      reason: `${player.name} can’t leave: only ${remaining} players would be left, and a hand needs ${PLAYERS_PER_HAND}`,
+    }
+  }
+  return { ok: true }
+}
+
 /** Marks a player as left. Doesn't settle up or change any score (SPEC 3.10). */
 export function leaveGame(game: Game, playerId: PlayerId): Game {
+  assertOk(checkLeave(game, playerId))
   return setActive(game, playerId, false)
 }
 

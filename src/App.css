@@ -627,7 +627,46 @@ h2 {
   margin: 0;
 }
 
-/* Two buttons now; Nobody picked, Doublers, Points/$ and Payment join them in Phase 5. */
+/* Status bar on the left, a small Home button on the right. */
+.status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.score-footer .status-bar {
+  line-height: 1.6;
+}
+
+.status-part {
+  white-space: nowrap;
+}
+
+.home-button {
+  flex: none;
+  min-height: 2.5rem;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.score-footer .button.big {
+  min-height: 3.75rem;
+}
+
+/* Bold, colored badge so nobody misses a doubler (SPEC 5.3). */
+.multiplier-badge {
+  display: inline-block;
+  padding: 0 0.45rem;
+  border-radius: 8px;
+  background: #ff5c33;
+  color: #fff;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 0 0 2px #ffb199;
+}
+
 .score-buttons {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -638,6 +677,232 @@ h2 {
   min-height: 3rem;
   padding: 0.4rem;
   font-size: 1rem;
+}
+
+.score-buttons .span-2 {
+  grid-column: span 2;
+}
+
+.unit-toggle span {
+  opacity: 0.5;
+  font-weight: 500;
+}
+
+.unit-toggle span.on {
+  opacity: 1;
+  font-weight: 900;
+  color: var(--accent);
+}
+
+/* Dollar amounts are wider, so a slightly smaller font. */
+.score-grid.money .cell {
+  font-size: 0.78rem;
+}
+
+.payment-note,
+.grid-payment {
+  cursor: pointer;
+}
+
+.grid-payment:active .cell,
+.grid-payment:active .col-code {
+  filter: brightness(1.4);
+}
+
+/* "Steph left" / "Steph rejoined": a slim note across the grid. */
+.status-note td {
+  text-align: left;
+  padding: 0.1rem 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-style: italic;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.status-note span {
+  position: sticky;
+  left: 0.4rem;
+}
+
+/* ---- Doublers box ---- */
+
+.doublers-count {
+  font-size: 1.3rem;
+}
+
+.doublers-count b {
+  font-size: 1.8rem;
+  color: var(--accent);
+}
+
+.doubler-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.doubler-buttons .button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem;
+}
+
+.small-print {
+  font-size: 0.85rem;
+  margin: 0.75rem 0 0;
+}
+
+/* ---- Payment form ---- */
+
+.payment-screen {
+  padding-bottom: 10rem;
+}
+
+.payment-screen section {
+  margin-bottom: 1.25rem;
+}
+
+.player-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+}
+
+.pick-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0.3rem;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pick-chip[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.pick-chip[aria-pressed='true'] .nick {
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+}
+
+.pick-name {
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.pick-chip.left-game {
+  border-style: dashed;
+}
+
+.pick-left {
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+.amount-row {
+  display: flex;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+
+.amount-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0 0.6rem;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.amount-field:focus-within {
+  border-color: var(--accent);
+}
+
+.amount-field input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: none;
+  outline: none;
+  font-size: 1.4rem;
+  font-weight: 700;
+  padding: 0.5rem 0;
+}
+
+.quick-amount {
+  padding: 0.4rem 0.7rem;
+}
+
+.preview-line {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 0.4rem;
+  font-size: 1.15rem;
+}
+
+.preview-line .up {
+  color: var(--good);
+}
+
+.preview-line .down {
+  color: var(--danger);
+}
+
+.remove-payment {
+  width: 100%;
+}
+
+/* ---- Hand screen: Nobody picked ---- */
+
+.nobody-picked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+/* ---- Players screen: leaving ---- */
+
+.seat-row.left-game .seat-name,
+.seat-row.left-game .seat-number {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.left-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.leave-area {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
 }
 
 /* ---- Hand scoring screen ---- */

@@ -57,7 +57,7 @@ export function SeatList({ players, onMove, actions, below }: Props) {
             if (el) rowRefs.current.set(p.id, el)
             else rowRefs.current.delete(p.id)
           }}
-          className={`seat-row${dragId === p.id ? ' dragging' : ''}`}
+          className={`seat-row${dragId === p.id ? ' dragging' : ''}${p.active ? '' : ' left-game'}`}
         >
           <div className="seat-main">
             <button
