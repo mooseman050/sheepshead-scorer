@@ -7,6 +7,7 @@ import { DoublersDialog } from '../components/DoublersDialog'
 import { NumberPad } from '../components/NumberPad'
 import { ViewingBanner, type ViewingProps } from '../components/ScorerDialogs'
 import {
+  isLatePayment,
   addOneToNextMultiplier,
   canScoreNewHand,
   checkMultiplier,
@@ -61,6 +62,12 @@ export interface ArchivedProps {
   /** Guests who played in it (SPEC 5.11), each with "Add to roster". */
   guests?: Profile[]
   onAddToRoster?: (guest: Profile) => void
+  /** "Settled" or "$12.50 still owed" (SPEC 5.7). */
+  settled?: string
+  /** Records a payment on this past game (any phone in the group). */
+  onPayment?: () => void
+  /** Opens a payment recorded after the game, to change or remove it. */
+  onEditPayment?: (index: number) => void
 }
 
 /** How long the full name stays up after tapping a nickname, in milliseconds. */
@@ -203,7 +210,12 @@ export function GameScreen({
               }
               const cells = game.players.map((p) => <Cell key={p.id} cell={row.cells[p.id]} unit={unit} />)
               if (row.kind === 'payment') {
-                const edit = readOnly ? undefined : () => onPayment(row.index)
+                const late = isLatePayment(game.entries[row.index])
+                const edit = !readOnly
+                  ? () => onPayment(row.index)
+                  : archived?.onEditPayment && late
+                    ? () => archived.onEditPayment?.(row.index)
+                    : undefined
                 return [
                   <tr
                     key={`${row.index}-note`}
@@ -220,7 +232,7 @@ export function GameScreen({
                     className={`grid-payment${focused}`}
                     data-last={row.index === lastIndex ? '' : undefined}
                     onClick={edit}
-                    aria-label={readOnly ? `Payment ${row.note}` : `Payment ${row.note}. Tap to edit or remove.`}
+                    aria-label={edit ? `Payment ${row.note}. Tap to edit or remove.` : `Payment ${row.note}`}
                   >
                     <th scope="row" className="col-num" />
                     <td className="col-code">{row.code}</td>
@@ -281,6 +293,9 @@ export function GameScreen({
           <div className="status-row">
             <div className="status-bar">
               <span className="status-part">{archived.title}</span>
+              {archived.settled && (
+                <span className={`past-label ${archived.settled === 'Settled' ? 'settled' : 'owed'}`}>{archived.settled}</span>
+              )}
               {archived.labels.map((label) => (
                 <span key={label} className="past-label">
                   {label}
@@ -312,6 +327,11 @@ export function GameScreen({
               {' / '}
               <span className={unit === 'money' ? 'on' : ''}>$</span>
             </button>
+            {archived.onPayment && (
+              <button type="button" className="button" onClick={archived.onPayment}>
+                Payment
+              </button>
+            )}
             <button type="button" className="button danger" onClick={archived.onDelete}>
               Delete
             </button>

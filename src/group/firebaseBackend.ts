@@ -2,7 +2,15 @@
 //
 // Where things are kept in the database:
 //   groups/{groupId}                     name, practice (yes/no), createdAt,
-//                                        bumpCelebration (the group's on/off switch)
+//                                        bumpCelebration (the group's on/off switch),
+//                                        inviteChanged (yes once a new invite link was made)
+//   groups/{groupId}/members/{phoneId}   code (the invite it joined with), joinedAt:
+//                                        the member list; the security rules only
+//                                        let in phones on it (SPEC 5.13)
+//   groups/{groupId}/invite/current      code: the current invite code, after
+//                                        "Make a new invite link" (members only)
+//   invites/{code}                       groupId, createdAt: what a new invite code
+//                                        leads to (anyone with the exact code)
 //   groups/{groupId}/state/current       game (the game in progress, or null),
 //                                        scorer (who's scoring it: phone ID,
 //                                        name, since, lastActive),
@@ -11,7 +19,8 @@
 //   groups/{groupId}/presence/scorer     uid, lastSeen: the scorer's phone checks
 //                                        in about every 30 seconds while online
 //   groups/{groupId}/pastGames/{id}      game, savedAt, source (ended, auto-ended,
-//                                        replaced, imported, started-offline)
+//                                        replaced, imported, started-offline),
+//                                        deletedAt (in the Trash since, or missing)
 //   groups/{groupId}/roster/{profileId}  name, nickname, venmo, archived, guest, updatedAt
 //   groups/{groupId}/celebrations/{id}   the bump celebration list (SPEC 5.8):
 //                                        kind 'phrase' (text) or 'clip' (name,
@@ -39,6 +48,7 @@ import {
   type DocumentSnapshot,
   type Firestore,
   getDoc,
+  getDocFromServer,
   getDocsFromCache,
   getDocsFromServer,
   initializeFirestore,
@@ -54,8 +64,9 @@ import {
 import { cleanItem, isCelebrationItem, type CelebrationItem } from '../celebration/items'
 import type { Profile } from '../engine'
 import { isGame, isPlayerList, isProfile } from '../storage'
+import { makeGroupId } from './code'
 import { isScorerRecord, scorerChanged } from './scorer'
-import type { GroupBackend, GroupInfo, GroupState, PastGame, PastSource, Presence, SyncStatus } from './types'
+import type { GroupBackend, GroupInfo, GroupState, MemberStatus, PastGame, PastSource, Presence, SyncStatus } from './types'
 
 /**
  * The web settings from the Firebase console (Project settings → Your apps).
@@ -85,8 +96,11 @@ function toInfo(snap: DocumentSnapshot): GroupInfo | null {
     name: typeof data.name === 'string' ? data.name : 'Group',
     practice: data.practice === true,
     bumpCelebration: data.bumpCelebration !== false,
+    inviteChanged: data.inviteChanged === true,
   }
 }
+
+const errorCode = (e: unknown) => (e as { code?: string })?.code ?? ''
 
 /** A database time as milliseconds (a change still on its way: an estimate), or null. */
 function millis(value: unknown): number | null {
@@ -106,6 +120,14 @@ function toState(snap: DocumentSnapshot): GroupState {
 }
 
 const PAST_SOURCES: PastSource[] = ['ended', 'auto-ended', 'replaced', 'imported', 'started-offline']
+
+/** A past game record from the database, or null if it isn't one. */
+function toPast(snap: DocumentSnapshot): PastGame | null {
+  const data = snap.data({ serverTimestamps: 'estimate' })
+  if (!data || !isGame(data.game)) return null
+  const source = PAST_SOURCES.find((s) => s === data.source)
+  return { id: snap.id, game: data.game, source, savedAt: millis(data.savedAt), deletedAt: millis(data.deletedAt) }
+}
 
 function toPresence(snap: DocumentSnapshot): Presence | null {
   if (!snap.exists()) return null
@@ -170,6 +192,10 @@ export function createFirebaseBackend(): GroupBackend {
   const stateRef = (id: string) => doc(firebase().db, 'groups', id, 'state', 'current')
   const pastRef = (id: string, pastId: string) => doc(firebase().db, 'groups', id, 'pastGames', pastId)
   const presenceRef = (id: string) => doc(firebase().db, 'groups', id, 'presence', 'scorer')
+  const pastGamesRef = (id: string) => collection(firebase().db, 'groups', id, 'pastGames')
+  const memberRef = (id: string, uid: string) => doc(firebase().db, 'groups', id, 'members', uid)
+  const currentInviteRef = (id: string) => doc(firebase().db, 'groups', id, 'invite', 'current')
+  const inviteRef = (code: string) => doc(firebase().db, 'invites', code)
   const rosterRef = (id: string) => collection(firebase().db, 'groups', id, 'roster')
   const profileRef = (id: string, profileId: string) => doc(firebase().db, 'groups', id, 'roster', profileId)
   const celebrationsRef = (id: string) => collection(firebase().db, 'groups', id, 'celebrations')
@@ -209,6 +235,8 @@ export function createFirebaseBackend(): GroupBackend {
         CREATE_TIMEOUT_MS,
         'offline',
       )
+      // The phone that made the group is its first member.
+      await backend.joinGroup(id, id)
     },
 
     async getGroupInfo(id) {
@@ -249,6 +277,38 @@ export function createFirebaseBackend(): GroupBackend {
                   roster(profiles, !snap.metadata.fromCache)
                 },
                 watcher.error,
+              ),
+            )
+          }
+          if (watcher.past) {
+            const past = watcher.past
+            stops.push(
+              onSnapshot(
+                pastGamesRef(id),
+                options,
+                (snap) => {
+                  const list: PastGame[] = []
+                  snap.forEach((d) => {
+                    const p = toPast(d)
+                    if (p) list.push(p)
+                  })
+                  past(list, !snap.metadata.fromCache)
+                },
+                watcher.error,
+              ),
+            )
+          }
+          if (watcher.invite) {
+            const invite = watcher.invite
+            stops.push(
+              onSnapshot(
+                currentInviteRef(id),
+                (snap) => {
+                  const code: unknown = snap.data()?.code
+                  invite(typeof code === 'string' ? code : null)
+                },
+                // Before the new security rules (or before any new link), there's nothing to read.
+                () => invite(null),
               ),
             )
           }
@@ -343,8 +403,99 @@ export function createFirebaseBackend(): GroupBackend {
       return setDoc(pastRef(id, pastId), { game }, { mergeFields: ['game'] })
     },
 
+    async changePastGame(id, pastId, change) {
+      await backend.signIn()
+      // A transaction reads the game as the database has it right now, so two
+      // phones recording payments at once never lose one. Needs a connection.
+      await withTimeout(
+        runTransaction(firebase().db, async (tx) => {
+          const snap = await tx.get(pastRef(id, pastId))
+          const past = snap.exists() ? toPast(snap) : null
+          if (!past) throw Object.assign(new Error('That past game is gone'), { code: 'not-found' })
+          tx.update(pastRef(id, pastId), { game: change(past.game) })
+        }),
+        TAKE_OVER_TIMEOUT_MS,
+        'offline',
+      )
+    },
+
+    trashPastGame(id, pastId, trashed) {
+      return updateDoc(pastRef(id, pastId), { deletedAt: trashed ? serverTimestamp() : null })
+    },
+
     deletePastGame(id, pastId) {
       return deleteDoc(pastRef(id, pastId))
+    },
+
+    async lookupInvite(code) {
+      await backend.signIn()
+      // A code from "Make a new invite link"?
+      const invite = await getDoc(inviteRef(code)).catch((e: unknown) => {
+        // The old security rules have no invites: treat it as "not one of those".
+        if (errorCode(e) === 'permission-denied') return null
+        throw e
+      })
+      const target: unknown = invite?.exists() ? invite.data().groupId : null
+      if (typeof target === 'string') {
+        const info = toInfo(await getDoc(groupRef(target)))
+        return info ? { kind: 'found', groupId: target, info } : { kind: 'none' }
+      }
+      // Otherwise the group's own ID, which works until someone makes a new link.
+      const info = toInfo(await getDoc(groupRef(code)))
+      if (!info) return { kind: 'none' }
+      return info.inviteChanged ? { kind: 'replaced' } : { kind: 'found', groupId: code, info }
+    },
+
+    async joinGroup(id, code) {
+      const uid = await backend.signIn()
+      const mine = await getDocFromServer(memberRef(id, uid)).catch(() => null)
+      if (mine?.exists()) return
+      await withTimeout(setDoc(memberRef(id, uid), { code, joinedAt: serverTimestamp() }), CREATE_TIMEOUT_MS, 'offline')
+    },
+
+    async ensureMember(id): Promise<MemberStatus> {
+      const uid = await backend.signIn()
+      try {
+        const mine = await withTimeout(getDocFromServer(memberRef(id, uid)), LIST_TIMEOUT_MS, 'offline')
+        if (mine.exists()) return 'member'
+      } catch (e) {
+        // Offline, or the old security rules (no member list yet): try again next time.
+        if (errorCode(e) !== 'permission-denied') return 'unknown'
+      }
+      try {
+        // A phone that joined before the member list: add itself with the group's ID.
+        await withTimeout(setDoc(memberRef(id, uid), { code: id, joinedAt: serverTimestamp() }), LIST_TIMEOUT_MS, 'offline')
+        return 'member'
+      } catch (e) {
+        if (errorCode(e) !== 'permission-denied') return 'unknown'
+        const group = await getDocFromServer(groupRef(id)).catch(() => null)
+        return group && toInfo(group)?.inviteChanged ? 'locked' : 'unknown'
+      }
+    },
+
+    async newInvite(id) {
+      await backend.signIn()
+      const code = makeGroupId()
+      // A transaction, so two phones doing it at once never leave two working links.
+      await withTimeout(
+        runTransaction(firebase().db, async (tx) => {
+          const group = toInfo(await tx.get(groupRef(id)))
+          const current: unknown = (await tx.get(currentInviteRef(id))).data()?.code
+          const old = typeof current === 'string' ? current : null
+          tx.set(inviteRef(code), { groupId: id, createdAt: serverTimestamp() })
+          if (old && old !== id) tx.delete(inviteRef(old))
+          tx.set(currentInviteRef(id), { code, changedAt: serverTimestamp() })
+          if (!group?.inviteChanged) tx.update(groupRef(id), { inviteChanged: true })
+        }),
+        TAKE_OVER_TIMEOUT_MS,
+        'offline',
+      )
+      return code
+    },
+
+    async leaveGroup(id) {
+      const uid = await backend.signIn()
+      await deleteDoc(memberRef(id, uid))
     },
 
     saveProfile(id, profile) {
@@ -379,10 +530,8 @@ export function createFirebaseBackend(): GroupBackend {
       const snaps = await withTimeout(getDocsFromServer(ref), LIST_TIMEOUT_MS, 'offline').catch(() => getDocsFromCache(ref))
       const past: PastGame[] = []
       snaps.forEach((snap) => {
-        const data = snap.data({ serverTimestamps: 'estimate' })
-        const game: unknown = data.game
-        const source = PAST_SOURCES.find((s) => s === data.source)
-        if (isGame(game)) past.push({ id: snap.id, game, source, savedAt: millis(data.savedAt) })
+        const p = toPast(snap)
+        if (p) past.push(p)
       })
       return past
     },

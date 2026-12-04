@@ -8,11 +8,12 @@
 import { formatCode } from '../group/code'
 
 interface Props {
-  groupId: string
+  /** The group's invite code. */
+  code: string
   apple: boolean
 }
 
-export function InstallSteps({ groupId, apple }: Props) {
+export function InstallSteps({ code, apple }: Props) {
   if (!apple) {
     return (
       <ol className="install-steps">
@@ -38,7 +39,7 @@ export function InstallSteps({ groupId, apple }: Props) {
       </li>
       <li>
         Open <b>Sheepshead</b> from your home screen. Tap <b>Paste</b>, then <b>Join</b>. (Or type the code{' '}
-        <b className="nowrap">{formatCode(groupId)}</b>.)
+        <b className="nowrap">{formatCode(code)}</b>.)
       </li>
     </ol>
   )

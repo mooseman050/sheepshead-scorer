@@ -46,6 +46,12 @@ export interface PaymentEntry {
   toId: PlayerId
   /** Amount in cents, so money math has no rounding errors. $2.00 = 200. */
   amountCents: number
+  /**
+   * Only for a payment recorded on a past game (a late payment, SPEC 5.7):
+   * the day it was recorded, e.g. "2026-12-06". Missing for payments made
+   * during the game.
+   */
+  paidOn?: string
 }
 
 /** A marker for a player leaving or rejoining. It never changes anyone's score. */

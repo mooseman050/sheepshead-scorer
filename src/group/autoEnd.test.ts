@@ -349,6 +349,8 @@ describe('a game started offline (SPEC 5.7)', () => {
     A.startGame(startNewGame(SAMPLE_PLAYERS, '2026-12-04'))
     a.offline = false
     await settle()
-    expect(gameOf(open(a.otherPhone('phone-C'), 'C'))?.date).toBe('2026-12-04')
+    const C = open(a.otherPhone('phone-C'), 'C')
+    await settle()
+    expect(gameOf(C)?.date).toBe('2026-12-04')
   })
 })

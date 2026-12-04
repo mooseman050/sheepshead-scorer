@@ -1,8 +1,13 @@
 rules_version = '2';
 
-// Security rules for the shared database (SPEC 5.13, 5.14, 5.1, 5.11). Publish them in the
+// Security rules for the shared database (SPEC 5.13, 5.14, 5.1, 5.11, 5.7). Publish them in the
 // Firebase console: Firestore Database → Rules → paste this whole file → Publish.
 // See FIREBASE.md for the plain-English version.
+//
+// Since Phase 6d-2 (part 2) only phones on a group's member list can read or
+// change its data. A phone gets on the list with a valid invite code: the
+// group's current invite, or (until someone makes a new invite link) the
+// group's own ID, which is what the first invite links used.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -15,8 +20,29 @@ service cloud.firestore {
       return groupId.matches('^[2-9A-HJKMNP-Z]{12}$');
     }
 
+    function groupPath(groupId) {
+      return /databases/$(database)/documents/groups/$(groupId);
+    }
+
     function groupExists(groupId) {
-      return exists(/databases/$(database)/documents/groups/$(groupId));
+      return exists(groupPath(groupId));
+    }
+
+    // This phone is on the group's member list (SPEC 5.13).
+    function isMember(groupId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+    }
+
+    // A code that lets a phone join the group: the group's current invite, or
+    // its own ID if nobody has made a new invite link yet.
+    function validInvite(groupId, code) {
+      return code is string && (
+        (code == groupId && groupExists(groupId)
+          && get(groupPath(groupId)).data.get('inviteChanged', false) == false)
+        || (exists(/databases/$(database)/documents/invites/$(code))
+          && get(/databases/$(database)/documents/invites/$(code)).data.groupId == groupId)
+      );
     }
 
     function goodName(name) {
@@ -78,40 +104,94 @@ service cloud.firestore {
         && s.lastActive is number;
     }
 
+    // Invite codes (SPEC 5.13): each one points to its group. Anyone signed in
+    // can look up one exact code (to join); listing or searching: never.
+    // Only a phone in the group can make or retire one ("Make a new invite link").
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isGroupCode(code)
+        && !groupExists(code)
+        && request.resource.data.keys().hasOnly(['groupId', 'createdAt'])
+        && request.resource.data.groupId is string
+        && request.resource.data.createdAt == request.time
+        && isMember(request.resource.data.groupId);
+      allow update: if false;
+      allow delete: if isMember(resource.data.groupId);
+    }
+
     match /groups/{groupId} {
-      // Open one group by its exact code. Listing or searching groups: never.
+      // Open one group by its exact code (the join screen shows its name).
+      // Listing or searching groups: never.
       allow get: if signedIn();
       allow list: if false;
 
-      allow create: if signedIn()
-        && isGroupCode(groupId)
-        && request.resource.data.keys().hasOnly(['name', 'practice', 'createdAt'])
-        && goodName(request.resource.data.name)
-        && request.resource.data.practice is bool;
+      // Making new groups is turned off: the app's code is public, so anyone
+      // could otherwise use this database for groups of their own.
+      // To turn it back on for a while (see FIREBASE.md), replace the next
+      // line with these, publish, make the group (open the app with ?create
+      // at the end of the address), then put `if false` back and publish:
+      //
+      //   allow create: if signedIn()
+      //     && isGroupCode(groupId)
+      //     && request.resource.data.keys().hasOnly(['name', 'practice', 'createdAt'])
+      //     && goodName(request.resource.data.name)
+      //     && request.resource.data.practice is bool;
+      allow create: if false;
 
-      // Only the name and the bump celebration switch (SPEC 5.8) can change;
-      // a group can't be turned into (or out of) Practice.
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'bumpCelebration'])
+      // Phones in the group can change only the name and the bump celebration
+      // switch (SPEC 5.8), and mark that a new invite link was made (it can
+      // never be unmarked: the group's first code never works again). A group
+      // can't be turned into (or out of) Practice.
+      allow update: if isMember(groupId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'bumpCelebration', 'inviteChanged'])
         && goodName(request.resource.data.name)
-        && request.resource.data.get('bumpCelebration', true) is bool;
+        && request.resource.data.get('bumpCelebration', true) is bool
+        && (request.resource.data.get('inviteChanged', false) == resource.data.get('inviteChanged', false)
+          || request.resource.data.inviteChanged == true);
 
       allow delete: if false;
+
+      // The member list (SPEC 5.13): one record per phone, named by its ID.
+      // A phone can only see, add or remove its own record, and can only add
+      // itself with a code that works for this group right now.
+      match /members/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow list: if false;
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['code', 'joinedAt'])
+          && request.resource.data.joinedAt == request.time
+          && validInvite(groupId, request.resource.data.code);
+        allow update: if false;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      // The group's current invite code, shown in Group settings. Changed
+      // together with a new record in /invites (in one transaction).
+      match /invite/{docId} {
+        allow read: if isMember(groupId);
+        allow create, update: if isMember(groupId)
+          && docId == 'current'
+          && request.resource.data.keys().hasOnly(['code', 'changedAt'])
+          && request.resource.data.changedAt == request.time
+          && getAfter(/databases/$(database)/documents/invites/$(request.resource.data.code)).data.groupId == groupId;
+        allow delete: if false;
+      }
 
       // The game in progress, who's scoring it, its version, and the last players (SPEC 5.14).
       // Only the scorer's phone can change the game. Any phone in the group can
       // take over scoring, which changes only the scorer, to itself. Every
       // change must be the next version, so nothing can be overwritten.
       match /state/{docId} {
-        allow read: if signedIn() && groupExists(groupId);
+        allow read: if isMember(groupId);
 
-        allow create: if signedIn() && groupExists(groupId)
+        allow create: if isMember(groupId)
           && docId == 'current'
           && stateShape()
           && request.resource.data.get('rev', -1) == 1
           && (newGame() == null || iAmNewScorer());
 
-        allow update: if signedIn() && groupExists(groupId)
+        allow update: if isMember(groupId)
           && docId == 'current'
           && stateShape()
           && nextVersion()
@@ -137,8 +217,8 @@ service cloud.firestore {
       // phone that is the scorer (after this change, so a take-over can write
       // it in the same transaction) can check in, with the database's own time.
       match /presence/{docId} {
-        allow read: if signedIn() && groupExists(groupId);
-        allow create, update: if signedIn() && groupExists(groupId)
+        allow read: if isMember(groupId);
+        allow create, update: if isMember(groupId)
           && docId == 'scorer'
           && request.resource.data.keys().hasOnly(['uid', 'lastSeen'])
           && request.resource.data.uid == request.auth.uid
@@ -149,14 +229,26 @@ service cloud.firestore {
 
       // Past Games (SPEC 5.7): ended, auto-ended, replaced, imported and
       // started-offline games. Any phone in the group can add one (End game,
-      // auto-end, imports, a game started offline), update one (converting
-      // its players to profiles) and delete one (with a confirmation in the app).
+      // auto-end, imports, a game started offline) and update one (converting
+      // its players to profiles, recording a payment after the game). The app
+      // only ever adds payments to a past game; its hands stay as they were.
+      // Delete moves a game to the Trash (deletedAt = the database's time) and
+      // Restore takes it out (deletedAt = null). A game is deleted for good
+      // only after 30 days in the Trash.
       match /pastGames/{pastId} {
-        allow read: if signedIn() && groupExists(groupId);
-        allow create, update: if signedIn() && groupExists(groupId)
+        allow read: if isMember(groupId);
+        allow create: if isMember(groupId)
           && request.resource.data.keys().hasOnly(['game', 'savedAt', 'source'])
           && request.resource.data.game is map;
-        allow delete: if signedIn() && groupExists(groupId);
+        allow update: if isMember(groupId)
+          && request.resource.data.keys().hasOnly(['game', 'savedAt', 'source', 'deletedAt'])
+          && request.resource.data.game is map
+          && (request.resource.data.get('deletedAt', null) == resource.data.get('deletedAt', null)
+            || request.resource.data.get('deletedAt', null) == null
+            || request.resource.data.deletedAt == request.time);
+        allow delete: if isMember(groupId)
+          && resource.data.get('deletedAt', null) is timestamp
+          && request.time >= resource.data.deletedAt + duration.value(30 * 24, 'h');
       }
 
       // The roster of player profiles (SPEC 5.11), guests included (marked
@@ -164,8 +256,8 @@ service cloud.firestore {
       // Deleting is for people who never played (the app only offers it
       // then); everyone else is archived instead.
       match /roster/{profileId} {
-        allow read: if signedIn() && groupExists(groupId);
-        allow create, update: if signedIn() && groupExists(groupId)
+        allow read: if isMember(groupId);
+        allow create, update: if isMember(groupId)
           && profileId.size() > 0 && profileId.size() <= 64
           && request.resource.data.keys().hasOnly(['name', 'nickname', 'venmo', 'archived', 'guest', 'updatedAt'])
           && request.resource.data.name is string
@@ -176,7 +268,7 @@ service cloud.firestore {
           && request.resource.data.archived is bool
           && request.resource.data.get('guest', false) is bool
           && request.resource.data.updatedAt == request.time;
-        allow delete: if signedIn() && groupExists(groupId);
+        allow delete: if isMember(groupId);
       }
 
       // The bump celebration list (SPEC 5.8): spoken phrases and recorded
@@ -184,8 +276,8 @@ service cloud.firestore {
       // delete them. A clip is a small sound file stored as text (at most
       // 160,000 characters, about 10 seconds), so no Cloud Storage is needed.
       match /celebrations/{itemId} {
-        allow read: if signedIn() && groupExists(groupId);
-        allow create, update: if signedIn() && groupExists(groupId)
+        allow read: if isMember(groupId);
+        allow create, update: if isMember(groupId)
           && itemId.size() > 0 && itemId.size() <= 64
           && request.resource.data.createdAt is number
           && request.resource.data.updatedAt == request.time
@@ -203,7 +295,7 @@ service cloud.firestore {
               && request.resource.data.durationMs is number
               && request.resource.data.durationMs > 0 && request.resource.data.durationMs <= 10500)
           );
-        allow delete: if signedIn() && groupExists(groupId);
+        allow delete: if isMember(groupId);
       }
     }
 
