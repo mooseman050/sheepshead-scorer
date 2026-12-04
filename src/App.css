@@ -1715,3 +1715,90 @@ body.practice-mode::after {
 .in-group-screen .button.big {
   margin-top: 0.5rem;
 }
+
+/* ---- One scorer at a time (SPEC 5.14) ---- */
+
+/* "Viewing · Mike is scoring" at the top of the score view on phones that aren't scoring. */
+.viewing-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--partner-bg);
+  border-bottom: 2px solid var(--partner);
+  font-size: 1rem;
+}
+
+.viewing-text {
+  min-width: 0;
+}
+
+.viewing-banner .take-over {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.9rem;
+  border-color: var(--partner);
+}
+
+/* The multiplier on a view-only phone: shown, not tappable. */
+.multiplier-shown {
+  cursor: default;
+  line-height: 2.1rem;
+}
+
+.multiplier-shown:not(.multiplier-badge) {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* "You're scoring" / "Viewing · Mike is scoring" under Continue Game. */
+.scorer-line {
+  font-weight: 600;
+}
+
+.dialog.lost-dialog,
+.dialog.hand-details {
+  max-height: 90vh;
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.lost-list,
+.details-lines {
+  margin: 0 0 1.25rem;
+  padding-left: 1.25rem;
+}
+
+.lost-list li,
+.details-lines li {
+  margin-bottom: 0.5rem;
+}
+
+.details-changes {
+  width: 100%;
+  margin: 0 0 1.25rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.details-changes th {
+  text-align: left;
+  font-weight: 400;
+  padding: 0.25rem 0;
+}
+
+.details-changes td {
+  text-align: right;
+  font-weight: 700;
+}
+
+.details-changes td.up {
+  color: var(--good);
+}
+
+.details-changes td.down {
+  color: var(--danger);
+}

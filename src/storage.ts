@@ -4,10 +4,14 @@
 // (src/group). The phone itself only remembers:
 //   - which group it's in (and that group's name, to show it while offline),
 //   - when it last exported a backup,
+//   - the name of whoever scores on this phone (SPEC 5.14),
+//   - changes it made as the scorer that the database hasn't confirmed yet,
+//     and any that were refused because someone else took over scoring,
 //   - and, from before groups existed, any games it saved on its own
 //     ("old phone-only data"), so they can be copied into a group once.
 // Everything is saved as text (JSON) under a few fixed names ("keys").
 import type { Game, Player } from './engine'
+import type { LostChanges, Outbox } from './group/unsaved'
 
 /** Where games were saved on the phone before groups (Phases 2–6a). Only read now. */
 export const LEGACY_KEYS = {
@@ -19,6 +23,9 @@ export const LEGACY_KEYS = {
 const GROUP_KEY = 'sheepshead.group'
 const LAST_BACKUP_KEY = 'sheepshead.lastBackupAt'
 const LEGACY_DONE_KEY = 'sheepshead.legacyCopiedTo'
+const SCORER_NAME_KEY = 'sheepshead.scorerName'
+const OUTBOX_KEY = 'sheepshead.unconfirmed'
+const LOST_KEY = 'sheepshead.unsaved'
 
 /** Bump this if the saved format changes, so old saves can be upgraded. */
 const FORMAT_VERSION = 1
@@ -150,4 +157,49 @@ export function loadLastBackupTime(groupId: string, store = defaultStore()): str
 
 export function saveLastBackupTime(groupId: string, time: string, store = defaultStore()): void {
   write(store, `${LAST_BACKUP_KEY}.${groupId}`, time)
+}
+
+// ---- Who scores on this phone (SPEC 5.14) ----
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0
+
+/** The name of whoever scores on this phone, or null if it was never asked. */
+export function loadScorerName(store = defaultStore()): string | null {
+  return read(store, SCORER_NAME_KEY, isText)
+}
+
+export function saveScorerName(name: string, store = defaultStore()): void {
+  write(store, SCORER_NAME_KEY, name)
+}
+
+// ---- The scorer's changes the database hasn't confirmed yet (per group) ----
+
+function isOutbox(v: unknown): v is Outbox {
+  const o = v as Outbox
+  return !!o && isGame(o.mine) && (o.base === null || isGame(o.base))
+}
+
+export function loadOutbox(groupId: string, store = defaultStore()): Outbox | null {
+  return read(store, `${OUTBOX_KEY}.${groupId}`, isOutbox)
+}
+
+export function saveOutbox(groupId: string, outbox: Outbox | null, store = defaultStore()): void {
+  if (outbox) write(store, `${OUTBOX_KEY}.${groupId}`, outbox)
+  else store?.removeItem(`${OUTBOX_KEY}.${groupId}`)
+}
+
+// ---- Changes refused because someone else took over (kept until "OK") ----
+
+function isLost(v: unknown): v is LostChanges {
+  const l = v as LostChanges
+  return !!l && typeof l.takenBy === 'string' && Array.isArray(l.items) && l.items.every((i) => typeof i === 'string')
+}
+
+export function loadLostChanges(groupId: string, store = defaultStore()): LostChanges | null {
+  return read(store, `${LOST_KEY}.${groupId}`, isLost)
+}
+
+export function saveLostChanges(groupId: string, lost: LostChanges | null, store = defaultStore()): void {
+  if (lost) write(store, `${LOST_KEY}.${groupId}`, lost)
+  else store?.removeItem(`${LOST_KEY}.${groupId}`)
 }

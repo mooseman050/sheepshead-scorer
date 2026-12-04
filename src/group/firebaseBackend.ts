@@ -3,6 +3,8 @@
 // Where things are kept in the database:
 //   groups/{groupId}                     name, practice (yes/no), createdAt
 //   groups/{groupId}/state/current       game (the game in progress, or null),
+//                                        scorer (who's scoring it: phone ID,
+//                                        name, since, lastActive),
 //                                        lastPlayers, updatedAt
 //   groups/{groupId}/pastGames/{id}      game, savedAt, source
 // Who may read and write what is set by the security rules in firestore.rules.
@@ -37,6 +39,7 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { isGame, isPlayerList } from '../storage'
+import { isScorerRecord } from './scorer'
 import type { GroupBackend, GroupInfo, GroupState, PastGame, SyncStatus } from './types'
 
 /**
@@ -67,6 +70,7 @@ function toState(snap: DocumentSnapshot): GroupState {
   return {
     game: isGame(data.game) ? data.game : null,
     lastPlayers: isPlayerList(data.lastPlayers) ? data.lastPlayers : null,
+    scorer: isScorerRecord(data.scorer) ? data.scorer : null,
   }
 }
 
@@ -93,7 +97,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 
 export function createFirebaseBackend(): GroupBackend {
   let services: { auth: Auth; db: Firestore } | null = null
-  let signingIn: Promise<void> | null = null
+  let signingIn: Promise<string> | null = null
 
   /** Starts Firebase the first time it's needed. */
   function firebase() {
@@ -130,6 +134,7 @@ export function createFirebaseBackend(): GroupBackend {
         const { auth } = firebase()
         await auth.authStateReady() // signed in before? (works offline)
         if (!auth.currentUser) await signInAnonymously(auth) // first time: needs internet
+        return auth.currentUser!.uid // this phone's ID
       })().catch((e: unknown) => {
         signingIn = null // try again next time
         throw e
@@ -173,16 +178,21 @@ export function createFirebaseBackend(): GroupBackend {
       }
     },
 
-    saveGame(id, game) {
-      return setDoc(stateRef(id), { game, lastPlayers: game.players, updatedAt: serverTimestamp() })
+    saveGame(id, game, scorer) {
+      return setDoc(stateRef(id), { game, lastPlayers: game.players, scorer, updatedAt: serverTimestamp() })
     },
 
-    startGame(id, fresh, keep: PastGame | null) {
+    startGame(id, fresh, keep: PastGame | null, scorer) {
       // Both changes happen together, or neither does.
       const batch = writeBatch(firebase().db)
       if (keep) batch.set(pastRef(id, keep.id), { game: keep.game, savedAt: serverTimestamp(), source: 'replaced' })
-      batch.set(stateRef(id), { game: fresh, lastPlayers: fresh.players, updatedAt: serverTimestamp() })
+      batch.set(stateRef(id), { game: fresh, lastPlayers: fresh.players, scorer, updatedAt: serverTimestamp() })
       return batch.commit()
+    },
+
+    setScorer(id, scorer) {
+      // Only the scorer changes (the security rules allow any phone in the group to do this).
+      return updateDoc(stateRef(id), { scorer, updatedAt: serverTimestamp() })
     },
 
     discardGame(id) {
@@ -204,13 +214,18 @@ export function createFirebaseBackend(): GroupBackend {
       return past
     },
 
-    applyImport(id, plan) {
+    applyImport(id, plan, scorer) {
       const batch = writeBatch(firebase().db)
       for (const p of plan.addPast) {
         batch.set(pastRef(id, p.id), { game: p.game, savedAt: serverTimestamp(), source: 'imported' })
       }
       if (plan.setGame) {
-        batch.set(stateRef(id), { game: plan.setGame, lastPlayers: plan.setGame.players, updatedAt: serverTimestamp() })
+        batch.set(stateRef(id), {
+          game: plan.setGame,
+          lastPlayers: plan.setGame.players,
+          scorer,
+          updatedAt: serverTimestamp(),
+        })
       } else if (plan.setLastPlayers) {
         batch.set(
           stateRef(id),

@@ -16,7 +16,11 @@ registerServiceWorker()
 async function chooseBackend(): Promise<GroupBackend> {
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('fake')) {
     const { createMemoryBackend } = await import('./group/memoryBackend')
-    return createMemoryBackend()
+    const backend = createMemoryBackend()
+    // For trying the scorer role on a computer: in the browser console,
+    // fakeBackend.otherPhone('x').setScorer(...) pretends another phone took over.
+    ;(window as unknown as { fakeBackend: unknown }).fakeBackend = backend
+    return backend
   }
   return createFirebaseBackend()
 }

@@ -15,6 +15,9 @@ one-time setup in the Firebase console, and what the security rules do.
 
 ## Publish the security rules (do this once, and again whenever `firestore.rules` changes)
 
+> **Changed in Phase 6b-2 (scorer role).** Publish the new rules, or no phone will be able
+> to save the game (the old rules refuse the new "who's scoring" details).
+
 Until you do this, the database refuses everything ("production mode"), and the
 app shows: *"The group database refused this phone…"*.
 
@@ -39,8 +42,18 @@ app shows: *"The group database refused this phone…"*.
   characters) and a yes/no Practice flag.
 - **Groups can't be deleted**, and a group can't be switched between Practice and
   real. Only its **name** can change.
-- **Inside a group you know the code of**, you can read and write the game in progress
-  and the past games. (Anyone with the link is trusted: only text it to the group.)
+- **Inside a group you know the code of**, you can read the game in progress and the
+  past games, and add past games. (Anyone with the link is trusted: only text it to the group.)
+- **Only the scorer's phone can change the game in progress** (hands, payments,
+  players, doublers, multiplier, dealer, Discard). The game records which phone is
+  scoring by that phone's sign-in ID, and the database checks it on every change.
+  Changes from any other phone are refused.
+- **Any phone in the group can take over scoring.** That change is only allowed to
+  touch the "who's scoring" details, and only to make *that* phone the scorer, with a
+  name of 1–24 characters. Nobody can make a different phone the scorer.
+- **With no game in progress**, any phone can start one, and it becomes the scorer.
+- A game from before the scorer role (no scorer recorded) can't be changed until
+  someone taps **Take over scoring**.
 - **Everything else in the database is closed.**
 
 If the invite link ever reaches the wrong person, make a new group, text the new

@@ -6,6 +6,7 @@ import { GroupBadge } from '../components/GroupBadge'
 import { SyncLine } from '../components/SyncLine'
 import { gameStatus, type Game } from '../engine'
 import { formatDate } from '../format'
+import type { Scorer } from '../group/scorer'
 import type { ImportPlan, SyncStatus } from '../group/types'
 import type { AllData, Membership } from '../storage'
 
@@ -15,6 +16,10 @@ interface Props {
   loaded: boolean
   sync: SyncStatus
   game: Game | null
+  /** Who is scoring the game in progress (null = nobody). */
+  scorer?: Scorer | null
+  /** True if this phone is the scorer. Only the scorer can start a new game or discard while one is in progress. */
+  scoring?: boolean
   onContinue: () => void
   onNewGame: () => void
   onDiscard: () => void
@@ -26,6 +31,14 @@ interface Props {
 
 export function StartScreen(props: Props) {
   const { group, loaded, sync, game, onContinue, onNewGame, onDiscard, onGroupSettings } = props
+  const scorer = props.scorer ?? null
+  const scoring = props.scoring ?? false
+  const viewing = !!game && !scoring
+  const scorerLine = !game
+    ? null
+    : scoring
+      ? `You’re scoring${scorer ? ` (as ${scorer.name})` : ''}`
+      : `Viewing · ${scorer ? `${scorer.name} is scoring` : 'nobody is scoring'}`
   const [confirming, setConfirming] = useState<'new' | 'discard' | null>(null)
   const about = game && `${formatDate(game.date)} · ${game.players.length} players · Hand ${gameStatus(game).handNumber}`
 
@@ -48,20 +61,23 @@ export function StartScreen(props: Props) {
             <button type="button" className="button primary big" onClick={onContinue}>
               Continue Game
               <small>{about}</small>
+              <small className="scorer-line">{scorerLine}</small>
             </button>
           )}
           <button
             type="button"
             className={`button big${game ? '' : ' primary'}`}
+            disabled={viewing}
             onClick={() => (game ? setConfirming('new') : onNewGame())}
           >
             New Game
+            {viewing && <small>Only the scorer can start a new game. Open the game and tap Take over scoring.</small>}
           </button>
           <button type="button" className="button big" disabled>
             Past Games
             <small>Coming soon</small>
           </button>
-          {game && (
+          {game && scoring && (
             <button type="button" className="button link discard-button" onClick={() => setConfirming('discard')}>
               Discard game
             </button>
