@@ -17,6 +17,9 @@ export function defaultNickname(name: string): string {
   return letters.slice(0, 2).join('').toLocaleUpperCase()
 }
 
+/** Longest nickname allowed (SPEC 3.1). */
+export const NICKNAME_MAX_LENGTH = 4
+
 /** Tidies a typed nickname: no spaces, capitals. */
 export function cleanNickname(nickname: string): string {
   return nickname.replace(/\s+/g, '').toLocaleUpperCase()
@@ -37,12 +40,14 @@ export function checkName(name: string): Check {
 }
 
 /**
- * A nickname must be exactly 2 letters and not used by anyone else in the game.
+ * A nickname is 1 to 4 letters or numbers, not used by anyone else in the game.
  * `exceptId` is the player being edited, who may keep their own nickname.
  */
 export function checkNickname(nickname: string, players: Player[], exceptId?: PlayerId): Check {
   const nick = cleanNickname(nickname)
-  if (!/^\p{L}{2}$/u.test(nick)) return { ok: false, reason: 'Nicknames are exactly 2 letters' }
+  if (!/^[\p{L}\p{N}]{1,4}$/u.test(nick)) {
+    return { ok: false, reason: `Nicknames are 1 to ${NICKNAME_MAX_LENGTH} letters or numbers` }
+  }
   const taken = players.find((p) => p.id !== exceptId && cleanNickname(p.nickname) === nick)
   if (taken) return { ok: false, reason: `${nick} is already ${taken.name}’s nickname` }
   return { ok: true }

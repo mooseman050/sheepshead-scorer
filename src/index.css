@@ -16,6 +16,10 @@
   --accent-text: #161616;
   --danger: #ff7a7a;
   --danger-bg: #5c1f1f;
+  --good: #6ee39a;
+  --good-bg: #173d27;
+  --partner: #7cc4ff;
+  --partner-bg: #183247;
 
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 18px;

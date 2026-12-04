@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.5 · Dec 4, 2026
-**Status:** Phases 0–1 done. Building Phase 2 (new game & players). This file is the source of truth for the app.
+**Version:** 0.6 · Dec 4, 2026
+**Status:** Phases 0–2 done. Building Phase 3 (hand scoring view). This file is the source of truth for the app.
+
+**Changes in v0.6:** nicknames are 1 to 4 letters or numbers; hand scoring view details (Make dealer recalculates sitters, score preview shows once the hand can be scored).
 
 **Changes in v0.5:** nickname and name details; at most 9 players at any time; the current game is saved automatically; a replaced game with scored hands is kept for Past Games.
 **Changes in v0.4:** payments must be in $0.25 steps.
@@ -41,7 +43,7 @@ A **scoring-only** phone app for our Sheepshead group. We deal and play with rea
 
 ### 3.1 Players and seats
 - **5 to 9 players** per game.
-- Each player has a **name** and a **2-letter nickname** (shown in the score grid).
+- Each player has a **name** and a **nickname** of 1 to 4 letters or numbers (shown in the score grid).
 - Seats are numbered 1…N, left to right on screen, in the order people sit at the table.
 - The deal passes **clockwise, to the next seat number** (seat N wraps back to seat 1), skipping players who have left (3.10).
 
@@ -147,7 +149,7 @@ At any time, record "**A pays B $X**":
 ## 4. How the data is stored (plain English)
 
 - **Game:** date, list of players in seat order, list of entries, **passes on the current hand**, **scheduled doublers left**.
-- **Player:** name, 2-letter nickname, active or left.
+- **Player:** name, nickname (1–4 letters or numbers), active or left.
 - **Entry:** a **Hand**, a **Payment**, or a **Leave/Rejoin** marker.
   - Hand: hand number, dealer, each player's role (Picker / Partner / Defender / Sitting), result (Normal / NS / TL), bump (yes/no), multiplier, number of passes before it was played.
   - Payment: who paid, who received, amount.
@@ -166,8 +168,8 @@ At any time, record "**A pays B $X**":
 ### 5.2 New game setup
 - Everyone starts at 0.
 - Asks: "Use players from the last game?" → if yes, those names and nicknames load in their last seat order.
-- Add more players (name + 2-letter nickname; nickname defaults to the first two letters of the name and must be unique in the game); remove players; set seat order.
-  - Nicknames are exactly 2 letters, shown in capitals. Names are up to 24 characters.
+- Add more players (name + nickname; nickname defaults to the first two letters of the name and must be unique in the game); remove players; set seat order.
+  - Nicknames are 1 to 4 letters or numbers (e.g. `CO`, `BIGP`, `J`, `ST2`), shown in capitals. Names are up to 24 characters.
   - Seat order is changed by dragging a row's ☰ handle, or with ▲ ▼ buttons as a backup.
 - Requires 5–9 players to start.
 - The first dealer defaults to seat 1.
@@ -225,24 +227,25 @@ Players listed in seat order, each showing full name, `D` badge if dealing, **sc
 
 **Assigning roles.** Each player has exactly one role: Picker, Partner, Defender or Sitting. Dealer is separate and doesn't affect scoring.
 
-*Chosen design (to be tried in Phase 3):* each playing player's row has two buttons, **P** (Picker) and **★** (Partner).
+*Chosen design (built in Phase 3):* each playing player's row has two buttons, **P** (Picker) and **★** (Partner).
 - Tap **P** → that player is Picker. Tap it again → back to Defender. Tapping **P** on another player moves the Picker role to them.
 - **★** works the same way for Partner.
 - No delay, no confusion between single and double taps, and works the same on iPhone and Android.
 - **Press and hold** a player → menu: **Picker / Partner / Defender / Sitting / Make dealer**.
-- Only one Picker and one Partner at a time.
+  - **Make dealer** moves the D badge and works out the default sitters for the new dealer again (3.2). The Picker and Partner stay if that player still plays; other manual role changes are reset.
+- Only one Picker and one Partner at a time. Giving someone Picker (or Partner) turns whoever had it before into a Defender.
 
 *(Fallback: the original design, single tap = Picker and double tap = Partner, which has a built-in ⅓-second delay on every tap.)*
 
 **Result controls:**
 - **Result selector:** swipe or tap left/right between **Normal ↔ No Schneider ↔ Trickless**.
-- **Bump checkbox:** tap to check, tap to uncheck. Checking it plays the bump celebration (5.8).
+- **Bump checkbox:** tap to check, tap to uncheck. Checking it plays the bump celebration (5.8). Until Phase 6, it's a quick shake.
 - **Multiplier button:** shows the current multiplier (e.g. `x2`); each tap adds one. Press and hold → number pad to type any value (also the way to go back down). Used for manual fixes; normally the multiplier is set by "Nobody picked" and scheduled doublers.
-- **Nobody picked** button here too: adds one pass and goes back to the score view (same dealer, same hand).
+- **Nobody picked** button here too: adds one pass and goes back to the score view (same dealer, same hand). *(Comes with Nobody picked in Phase 5.)*
 
-**Score preview:** before saving, show each player's +/− for this hand next to their name, so mistakes are caught before they're saved.
+**Score preview:** before saving, show each player's +/− for this hand next to their name, so mistakes are caught before they're saved. It updates with every change, and appears once the hand can be scored (one Picker, 5 players in); before that the numbers wouldn't mean anything.
 
-**Score button** is enabled only when:
+**Cancel** goes back without saving. **Score button** is enabled only when:
 - exactly 5 players are not Sitting, **and**
 - exactly 1 Picker is chosen (Partner optional).
 
@@ -307,8 +310,8 @@ Each phase ends with something you can try on your phone.
 | Phase | What gets built | Done when… |
 |---|---|---|
 | 0. Setup ✅ | GitHub account, project created, empty app live on GitHub Pages | You open the link on your phone and see "Hello Sheepshead" |
-| 1. Scoring engine | The math in section 3 + automated tests from section 6 | All tests pass |
-| 2. New game & players | Start screen, setup with nicknames, add/reorder players | You can set up a 7-player game |
+| 1. Scoring engine ✅ | The math in section 3 + automated tests from section 6 | All tests pass |
+| 2. New game & players ✅ | Start screen, setup with nicknames, add/reorder players | You can set up a 7-player game |
 | 3. Hand scoring view | Roles, P/★ buttons, result/bump/multiplier, validation, preview | You can score hands 1–6 from section 6.1 |
 | 4. Score view | Grid, markers, colors, codes, status bar, edit rows | The grid matches section 6.1 exactly |
 | 5. Money, payments, doublers, leaving | $ toggle, payments, Nobody picked + undo, scheduled doublers, leave/rejoin | Sections 6.2 and 6.3 work |
@@ -336,9 +339,10 @@ None right now.
 - Role entry: P / ★ buttons per player, to be tried in Phase 3 (fallback: single/double tap).
 - Leaving: no automatic settle-up; settling up is a separate manual payment. Column stays grayed; skipped in rotation; can rejoin with their existing score.
 - Hands are never deleted, only edited. Payment rows can be edited or removed.
-- 2-letter nicknames, defined along with the real name.
+- Nicknames are defined along with the real name.
 - Editing a past hand's dealer doesn't change later hands.
 - Past games are view-only.
 - Payments must be in $0.25 steps, so scores are always whole points.
-- Nicknames: exactly 2 letters, capitals. Names: up to 24 characters. At most 9 players at any time.
+- Nicknames: 1 to 4 letters or numbers, capitals, unique in the game; default = first two letters of the name (changed in v0.6 from exactly 2 letters). Names: up to 24 characters. At most 9 players at any time.
+- Hand scoring view: "Make dealer" recalculates the default sitters for the new dealer, keeping the Picker and Partner if they still play. The score preview shows once the hand can be scored.
 - Starting a new game never deletes a game with scored hands; it's kept for Past Games.
