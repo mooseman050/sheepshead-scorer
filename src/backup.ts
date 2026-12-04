@@ -4,12 +4,17 @@
 //   { "app": "sheepshead-scorer", "backupVersion": 1, "savedAt": "2026-12-04T21:30:00.000Z",
 //     "data": { "currentGame": …, "lastPlayers": …, "pastGames": [ … ] } }
 //
-// When the format changes (e.g. the roster arrives in Phase 6b), raise
+// Since Phase 6b-1 the data is the group's (from the shared database), and an
+// import adds to the group instead of replacing anything (see planImport in
+// group/actions.ts). The file format didn't change, so old phone-only backups
+// still import.
+//
+// When the format changes (e.g. the roster arrives in Phase 6c), raise
 // BACKUP_VERSION and add a step to UPGRADES that turns the old "data" into the
 // new one. Older backups then still import.
 import { gameStatus } from './engine'
 import { formatDate } from './format'
-import { type AllData, defaultStore, isGame, isGameList, isPlayerList, loadAllData, replaceAllData } from './storage'
+import { type AllData, isGame, isGameList, isPlayerList } from './storage'
 
 export const BACKUP_APP = 'sheepshead-scorer'
 export const BACKUP_VERSION = 1
@@ -28,9 +33,9 @@ export interface BackupFile {
  */
 const UPGRADES: Record<number, (data: Record<string, unknown>) => Record<string, unknown>> = {}
 
-/** Makes a backup of everything saved on this phone. */
-export function createBackup(now: Date, store = defaultStore()): BackupFile {
-  return { app: BACKUP_APP, backupVersion: BACKUP_VERSION, savedAt: now.toISOString(), data: loadAllData(store) }
+/** Makes a backup of the given data (all of a group's games). */
+export function createBackup(now: Date, data: AllData): BackupFile {
+  return { app: BACKUP_APP, backupVersion: BACKUP_VERSION, savedAt: now.toISOString(), data }
 }
 
 /** The backup as the text that goes into the file. */
@@ -118,9 +123,4 @@ export function describeBackup(backup: BackupFile): string {
   }
   if (pastGames.length > 0) parts.push(`${pastGames.length} past game${pastGames.length === 1 ? '' : 's'}`)
   return `${parts.join(', ')}. Backup saved ${formatDate(localISODate(backup.savedAt))}.`
-}
-
-/** Replaces everything saved on this phone with the backup. */
-export function restoreBackup(backup: BackupFile, store = defaultStore()): void {
-  replaceAllData(backup.data, store)
 }

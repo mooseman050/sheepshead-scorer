@@ -56,6 +56,11 @@ export default defineConfig({
   // The app is served from https://<user>.github.io/sheepshead-scorer/,
   // so every asset URL needs this prefix.
   base: '/sheepshead-scorer/',
+  build: {
+    // Firebase (the shared database) makes the app about 900 kB (275 kB
+    // zipped). It's downloaded once and kept on the phone for offline use.
+    chunkSizeWarningLimit: 1200,
+  },
   test: {
     environment: 'node',
   },

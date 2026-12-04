@@ -8,7 +8,11 @@ GitHub Pages at <https://mooseman050.github.io/sheepshead-scorer/>.
 
 **Status:** Phase 5 done – money (Points / $ toggle), payments, a tappable multiplier for
 "nobody picked", scheduled doublers, and leaving/rejoining, on top of the score grid, hand scoring, setup and Players
-screens. The game is saved on the phone automatically. It installs to the home screen, works offline, and has backup export/import (Phase 6a). Past games, stats and the bump celebration come next.
+screens. It installs to the home screen, works offline, and has backup export/import (Phase 6a).
+Since Phase 6b-1 the games live in a shared online database (Firebase Firestore), so every phone in
+the group sees the same game live; phones join with an invite link or code. See
+[FIREBASE.md](FIREBASE.md) for the database setup and security rules. The scorer role, past games,
+stats and the bump celebration come next.
 
 ## Running it on your computer
 
@@ -27,6 +31,11 @@ Other commands:
 | `npm run test:watch` | Re-run the tests every time you save a file          |
 | `npm run build`      | Make the finished site in the `dist` folder          |
 | `npm run preview`    | Serve the built `dist` folder to check it locally    |
+
+While developing, add `?fake` to the address (e.g. `http://localhost:5173/sheepshead-scorer/?fake`)
+to use a pretend database that lives in memory, or `?emulator` to use
+Firebase's local test database (`npx firebase emulators:start --only firestore,auth`,
+Firestore on port 8085). Neither works in the published app.
 
 ## Deploying
 

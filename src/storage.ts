@@ -1,19 +1,24 @@
-// Saves games on this phone, in the browser's storage (SPEC 2).
+// What this phone keeps for itself, in the browser's storage (SPEC 2, 5.13).
+//
+// Since Phase 6b-1 the games live in the group's shared online database
+// (src/group). The phone itself only remembers:
+//   - which group it's in (and that group's name, to show it while offline),
+//   - when it last exported a backup,
+//   - and, from before groups existed, any games it saved on its own
+//     ("old phone-only data"), so they can be copied into a group once.
 // Everything is saved as text (JSON) under a few fixed names ("keys").
 import type { Game, Player } from './engine'
 
-/**
- * Every key holding app data. Anything added here must also go into the
- * backup file (see backup.ts); a test checks that.
- */
-export const KEYS = {
+/** Where games were saved on the phone before groups (Phases 2–6a). Only read now. */
+export const LEGACY_KEYS = {
   current: 'sheepshead.currentGame',
   lastPlayers: 'sheepshead.lastPlayers',
   past: 'sheepshead.pastGames',
 }
 
-/** When the last backup was made. Not app data, so not in the backup itself. */
+const GROUP_KEY = 'sheepshead.group'
 const LAST_BACKUP_KEY = 'sheepshead.lastBackupAt'
+const LEGACY_DONE_KEY = 'sheepshead.legacyCopiedTo'
 
 /** Bump this if the saved format changes, so old saves can be upgraded. */
 const FORMAT_VERSION = 1
@@ -51,6 +56,8 @@ function write(store: KeyValueStore | null, key: string, data: unknown): void {
   }
 }
 
+// ---- Checking that saved data has the right shape ----
+
 export function isPlayerList(v: unknown): v is Player[] {
   return (
     Array.isArray(v) &&
@@ -74,68 +81,73 @@ export function isGameList(v: unknown): v is Game[] {
   return Array.isArray(v) && v.every(isGame)
 }
 
-/** The game in progress, or null if there isn't one. */
-export function loadCurrentGame(store = defaultStore()): Game | null {
-  return read(store, KEYS.current, isGame)
+// ---- Which group this phone is in ----
+
+/** The group this phone is in. The name and practice flag are a copy, for showing offline. */
+export interface Membership {
+  id: string
+  name: string
+  practice: boolean
 }
 
-/** Saves the game in progress, and remembers its players for the next game. */
-export function saveCurrentGame(game: Game, store = defaultStore()): void {
-  write(store, KEYS.current, game)
-  write(store, KEYS.lastPlayers, game.players)
+function isMembership(v: unknown): v is Membership {
+  const m = v as Membership
+  return !!m && typeof m.id === 'string' && typeof m.name === 'string' && typeof m.practice === 'boolean'
 }
 
-/** The players from the most recent game, in seat order, or null. */
-export function loadLastPlayers(store = defaultStore()): Player[] | null {
-  return read(store, KEYS.lastPlayers, isPlayerList)
+export function loadMembership(store = defaultStore()): Membership | null {
+  return read(store, GROUP_KEY, isMembership)
 }
 
-/** Finished or replaced games, oldest first. Shown on the Past Games screen later. */
-export function loadPastGames(store = defaultStore()): Game[] {
-  return read(store, KEYS.past, isGameList) ?? []
+export function saveMembership(membership: Membership, store = defaultStore()): void {
+  write(store, GROUP_KEY, membership)
 }
 
-/**
- * Starts a new game. A game already in progress is kept in past games, not
- * thrown away (unless nothing was ever scored in it).
- */
-export function replaceCurrentGame(game: Game, store = defaultStore()): void {
-  const old = loadCurrentGame(store)
-  if (old && old.entries.length > 0) write(store, KEYS.past, [...loadPastGames(store), old])
-  saveCurrentGame(game, store)
+/** This phone leaves its group (the group's games stay in the group). */
+export function clearMembership(store = defaultStore()): void {
+  store?.removeItem(GROUP_KEY)
 }
 
-/** Everything the app has saved, all at once (for backups). */
+// ---- All of a group's data at once (for backups) ----
+
+/** Everything in a backup: a game in progress, the last players, and past games. */
 export interface AllData {
   currentGame: Game | null
   lastPlayers: Player[] | null
   pastGames: Game[]
 }
 
-export function loadAllData(store = defaultStore()): AllData {
-  return {
-    currentGame: loadCurrentGame(store),
-    lastPlayers: loadLastPlayers(store),
-    pastGames: loadPastGames(store),
+// ---- Old phone-only data (from before groups) ----
+
+/** Games this phone saved on its own before groups, or null if there are none. */
+export function loadLegacyData(store = defaultStore()): AllData | null {
+  const data: AllData = {
+    currentGame: read(store, LEGACY_KEYS.current, isGame),
+    lastPlayers: read(store, LEGACY_KEYS.lastPlayers, isPlayerList),
+    pastGames: read(store, LEGACY_KEYS.past, isGameList) ?? [],
   }
+  return data.currentGame || data.pastGames.length > 0 ? data : null
 }
 
-/** Replaces everything the app has saved (restoring a backup). */
-export function replaceAllData(data: AllData, store = defaultStore()): void {
-  if (!store) return
-  if (data.currentGame) write(store, KEYS.current, data.currentGame)
-  else store.removeItem(KEYS.current)
-  if (data.lastPlayers) write(store, KEYS.lastPlayers, data.lastPlayers)
-  else store.removeItem(KEYS.lastPlayers)
-  if (data.pastGames.length > 0) write(store, KEYS.past, data.pastGames)
-  else store.removeItem(KEYS.past)
+const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === 'string')
+
+/** True once the old phone-only data was copied into (or declined for) this group. */
+export function isLegacyHandled(groupId: string, store = defaultStore()): boolean {
+  return (read(store, LEGACY_DONE_KEY, isStringList) ?? []).includes(groupId)
 }
 
-/** When the last backup was made (an ISO time like "2026-12-04T21:30:00.000Z"), or null. */
-export function loadLastBackupTime(store = defaultStore()): string | null {
-  return read(store, LAST_BACKUP_KEY, (v): v is string => typeof v === 'string')
+export function markLegacyHandled(groupId: string, store = defaultStore()): void {
+  const done = read(store, LEGACY_DONE_KEY, isStringList) ?? []
+  if (!done.includes(groupId)) write(store, LEGACY_DONE_KEY, [...done, groupId])
 }
 
-export function saveLastBackupTime(time: string, store = defaultStore()): void {
-  write(store, LAST_BACKUP_KEY, time)
+// ---- Last backup (per group, on this phone; not app data, so not in the backup itself) ----
+
+/** When this phone last exported a backup of the group (an ISO time), or null. */
+export function loadLastBackupTime(groupId: string, store = defaultStore()): string | null {
+  return read(store, `${LAST_BACKUP_KEY}.${groupId}`, (v): v is string => typeof v === 'string')
+}
+
+export function saveLastBackupTime(groupId: string, time: string, store = defaultStore()): void {
+  write(store, `${LAST_BACKUP_KEY}.${groupId}`, time)
 }
