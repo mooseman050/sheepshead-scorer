@@ -7,7 +7,7 @@ export type PlayerId = string
 export interface Player {
   id: PlayerId
   name: string
-  /** 2-letter nickname shown in the score grid. */
+  /** 1–4 letters or numbers, shown in the score grid. */
   nickname: string
   /** false once the player has left the game (SPEC 3.10). */
   active: boolean

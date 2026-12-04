@@ -1,6 +1,6 @@
-// Name + 2-letter nickname. Used to add a player and to edit one.
+// Name + nickname (1–4 letters or numbers). Used to add a player and to edit one.
 import { useRef, useState, type FormEvent } from 'react'
-import { cleanNickname, defaultNickname, NAME_MAX_LENGTH, type Check } from '../engine'
+import { cleanNickname, defaultNickname, NAME_MAX_LENGTH, NICKNAME_MAX_LENGTH, type Check } from '../engine'
 
 interface Props {
   initialName?: string
@@ -70,7 +70,7 @@ export function PlayerForm({
           <span>Nickname</span>
           <input
             value={nickname}
-            maxLength={2}
+            maxLength={NICKNAME_MAX_LENGTH}
             autoComplete="off"
             autoCapitalize="characters"
             onChange={(e) => {

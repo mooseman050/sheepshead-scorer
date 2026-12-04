@@ -40,12 +40,20 @@ describe('nicknames', () => {
     expect(cleanNickname(' b p ')).toBe('BP')
   })
 
-  it('must be exactly 2 letters', () => {
-    expect(checkNickname('CO', [])).toEqual({ ok: true })
-    expect(checkNickname('bp', [])).toEqual({ ok: true })
-    for (const bad of ['C', 'COM', 'C1', '', '!!']) {
-      expect(checkNickname(bad, [])).toEqual({ ok: false, reason: 'Nicknames are exactly 2 letters' })
+  it('are 1 to 4 letters or numbers', () => {
+    for (const good of ['C', 'CO', 'bp', 'COM', 'BIGP', 'C1', '22', 'é']) {
+      expect(checkNickname(good, [])).toEqual({ ok: true })
     }
+    for (const bad of ['', 'COMMY', '!!', 'B-P', 'A.', '12345']) {
+      expect(checkNickname(bad, [])).toEqual({
+        ok: false,
+        reason: 'Nicknames are 1 to 4 letters or numbers',
+      })
+    }
+  })
+
+  it('spaces are removed before checking', () => {
+    expect(checkNickname(' big p ', [])).toEqual({ ok: true })
   })
 
   it('must be unique in the game (ignoring capitals)', () => {
@@ -69,7 +77,10 @@ describe('adding and removing players during setup', () => {
 
   it('refuses a missing name, a bad or taken nickname, and a 10th player', () => {
     expect(checkNewPlayer('  ', 'ZZ', people(3))).toEqual({ ok: false, reason: 'Type a name' })
-    expect(checkNewPlayer('Zed', 'Z', people(3))).toEqual({ ok: false, reason: 'Nicknames are exactly 2 letters' })
+    expect(checkNewPlayer('Zed', 'ZEDDY', people(3))).toEqual({
+      ok: false,
+      reason: 'Nicknames are 1 to 4 letters or numbers',
+    })
     expect(checkNewPlayer('Zed', 'aa', people(3))).toEqual({ ok: false, reason: 'AA is already Commy’s nickname' })
     expect(checkNewPlayer('Zed', 'ZZ', people(9))).toEqual({ ok: false, reason: '9 players is the most for one game' })
     expect(checkNewPlayer('x'.repeat(25), 'ZZ', people(3)).ok).toBe(false)
