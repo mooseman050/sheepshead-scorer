@@ -11,6 +11,12 @@ export interface Player {
   nickname: string
   /** false once the player has left the game (SPEC 3.10). */
   active: boolean
+  /**
+   * The roster profile this player is (SPEC 5.11), so stats can follow the
+   * same person across games. Missing only in games from before profiles,
+   * until they're converted.
+   */
+  profileId?: string
 }
 
 /** Each player has exactly one role in a hand. Dealer is tracked separately. */
@@ -71,6 +77,11 @@ export interface Game {
    * the rotation continues from there.
    */
   nextDealerId?: PlayerId
+  /**
+   * True if the game was started on a phone with no connection (SPEC 5.7).
+   * Shown as "Started offline" in Past Games.
+   */
+  startedOffline?: boolean
 }
 
 /** The answer from a check: either fine, or a plain-English reason why not. */

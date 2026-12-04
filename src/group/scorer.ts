@@ -60,7 +60,12 @@ export interface StateDoc {
   scorer: Scorer | null
   /** The record's version number (see GroupState.rev). */
   rev: number
+  /** The database's clock when the record last changed (milliseconds), or null if unknown. */
+  updatedAt?: number | null
 }
+
+/** A game with no activity for this long ends automatically (SPEC 5.1). */
+export const AUTO_END_AFTER_MS = 24 * 60 * 60 * 1000
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
@@ -72,8 +77,10 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
  * 1. Take over scoring: anyone may change only the scorer, to themselves.
  * 2. The scorer the database has now may change anything, staying the scorer.
  * 3. With no game in progress, anyone may start one (and becomes its scorer).
+ * 4. A stale game (nothing changed for 24 hours by the database's clock `now`)
+ *    may be ended by anyone: only the game is cleared (SPEC 5.1, auto-end).
  */
-export function stateWriteAllowed(before: StateDoc | null, after: StateDoc, uid: string): boolean {
+export function stateWriteAllowed(before: StateDoc | null, after: StateDoc, uid: string, now = 0): boolean {
   const meAfter = isScorerRecord(after.scorer) && after.scorer.uid === uid
   if (after.rev !== (before?.rev ?? 0) + 1) return false
   if (!before) return after.game === null || meAfter
@@ -81,6 +88,10 @@ export function stateWriteAllowed(before: StateDoc | null, after: StateDoc, uid:
   if (onlyScorerChanged && meAfter) return true
   if (isScorerRecord(before.scorer) && before.scorer.uid === uid && meAfter) return true
   if (before.game === null) return after.game === null || meAfter
+  const stale = typeof before.updatedAt === 'number' && now - before.updatedAt >= AUTO_END_AFTER_MS
+  if (stale && after.game === null && same(before.lastPlayers, after.lastPlayers) && same(before.scorer, after.scorer)) {
+    return true
+  }
   return false
 }
 

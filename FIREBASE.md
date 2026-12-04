@@ -15,9 +15,10 @@ one-time setup in the Firebase console, and what the security rules do.
 
 ## Publish the security rules (do this once, and again whenever `firestore.rules` changes)
 
-> **Changed again in the "no overwrites" fix (after Phase 6b-2).** Publish the new rules,
-> or no phone will be able to save the game (the old rules refuse the new version
-> number and "last seen" record). Publish them right after the update is live.
+> **Changed again in Phase 6c (player profiles, ending games).** Publish the new rules
+> right after the update is live. Until you do, the old rules refuse the new **Roster**
+> (so no player can be added or picked, and no game can be started), and auto-ending a
+> stale game from another phone is refused.
 
 Until you do this, the database refuses everything ("production mode"), and the
 app shows: *"The group database refused this phone…"*.
@@ -44,7 +45,12 @@ app shows: *"The group database refused this phone…"*.
 - **Groups can't be deleted**, and a group can't be switched between Practice and
   real. Only its **name** can change.
 - **Inside a group you know the code of**, you can read the game in progress and the
-  past games, and add past games. (Anyone with the link is trusted: only text it to the group.)
+  past games, and add, update (to link old games to player profiles) and delete past games.
+  (Anyone with the link is trusted: only text it to the group.)
+- **The roster** (player profiles): any phone in the group can add, edit and delete
+  profiles. Each one may only hold a name (1–24 characters), a nickname (1–4), a Venmo
+  username (up to 30), archived yes/no, and the time it was saved, which must be the
+  database's own clock. (The app only offers Delete for someone who never played.)
 - **Nothing can be overwritten.** The game in progress has a **version number**.
   Every change must say "I'm the next version" (one more than what the database has
   *right now*). If anything changed in between, the change is refused. So a phone
@@ -63,6 +69,11 @@ app shows: *"The group database refused this phone…"*.
 - **"Last seen":** only the phone that is the scorer can write the "last seen" record,
   and the time in it must be the database's own clock (no faking it).
 - **With no game in progress**, any phone can start one, and it becomes the scorer.
+- **Ending a game:** the scorer's phone can end it any time (End game). **Any** phone
+  in the group may end it only if it hasn't changed for **24 hours by the database's own
+  clock** (auto-end, e.g. the scorer's phone died). That change may only clear the game
+  and bump the version number: it can't change the scorer or the last players. A phone
+  with a wrong clock can't end a game early, because the database uses its own time.
 - A game from before the scorer role (no scorer recorded) can't be changed until
   someone taps **Take over scoring**.
 - **Everything else in the database is closed.**

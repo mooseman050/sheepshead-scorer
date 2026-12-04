@@ -20,6 +20,8 @@ import {
   startNewGame,
   type Game,
   type HandEntry,
+  type Profile,
+  withProfiles,
 } from './engine'
 import { buildSampleGame, SAMPLE_PLAYERS } from './engine/sampleGame'
 import { type ScoreUnit } from './format'
@@ -31,6 +33,10 @@ import { HandScreen } from './screens/HandScreen'
 import { PaymentScreen } from './screens/PaymentScreen'
 import { PlayersScreen } from './screens/PlayersScreen'
 import { SetupScreen } from './screens/SetupScreen'
+import { FinalScreen } from './screens/FinalScreen'
+import { newestFirst, PastGameLine } from './screens/PastGamesScreen'
+import { RosterScreen } from './screens/RosterScreen'
+import { ScorerPickerDialog } from './components/ScorerDialogs'
 
 const noop = () => {}
 const text = (html: string) => html.replace(/<!-- -->/g, '')
@@ -47,6 +53,13 @@ const noActions: GroupActions = {
   applyImport: noop,
   takeOver: async () => 'ok',
   setScorerName: noop,
+  setScorerProfile: noop,
+  endGame: () => null,
+  saveProfile: noop,
+  deleteProfile: noop,
+  listPastGames: async () => [],
+  deletePastGame: async () => {},
+  dismissNote: noop,
   dismissLost: noop,
 }
 /** This phone, scoring as Mike (by default the app tests are on the scorer's phone). */
@@ -67,11 +80,14 @@ const renderApp = (game: Game | null, group = GROUP, loaded = true, scorer: Scor
   )
 
 describe('start screen', () => {
-  it('with no game: New Game, and Past Games coming soon; no Continue or Discard', () => {
+  it('with no game: New Game, Past Games and Roster; no Continue, End game or Discard', () => {
     const html = renderApp(null)
     expect(html).toContain('New Game')
-    expect(html).toContain('Coming soon')
+    expect(html).toContain('Past Games')
+    expect(html).toContain('Roster')
+    expect(html).not.toContain('Coming soon')
     expect(html).not.toContain('Continue Game')
+    expect(html).not.toContain('End game')
     expect(html).not.toContain('Discard game')
   })
 
@@ -186,15 +202,29 @@ describe('group settings', () => {
   })
 })
 
-describe('setup screen', () => {
-  it('asks about the last game’s players when there are some', () => {
-    const html = renderToString(<SetupScreen lastPlayers={SAMPLE_PLAYERS} onStart={noop} onCancel={noop} />)
-    expect(html).toContain('Use players from the last game?')
+/** The SPEC 6.1 players as roster profiles (with Steve archived). */
+const ROSTER: Profile[] = [
+  ...SAMPLE_PLAYERS.map((p) => ({ id: p.id, name: p.name, nickname: p.nickname, venmo: '', archived: false })),
+  { id: 'SV', name: 'Steve', nickname: 'SV', venmo: '', archived: true },
+]
+
+describe('setup screen: picking players from the roster (SPEC 5.2, 5.11)', () => {
+  const setup = (lastPlayers: Game['players'] | null) =>
+    text(renderToString(<SetupScreen roster={ROSTER} lastPlayers={lastPlayers} onCreateProfile={noop} onStart={noop} onCancel={noop} />))
+
+  it('"Same as last game", with the last game’s nicknames in seat order', () => {
+    const html = setup(SAMPLE_PLAYERS.map((p) => ({ ...p, profileId: p.id })))
+    expect(html).toContain('Same as last game')
+    expect(html).toContain('CO · NA · CU · NI · ST · OS · BP')
   })
 
-  it('goes straight to adding players when there was no last game', () => {
-    const html = text(renderToString(<SetupScreen lastPlayers={null} onStart={noop} onCancel={noop} />))
-    expect(html).toContain('Add a player')
+  it('no last game: no shortcut; the roster to tap (archived left out) and + New player', () => {
+    const html = setup(null)
+    expect(html).not.toContain('Same as last game')
+    expect(html).toContain('Who’s playing?')
+    expect(html).toContain('Other Steph')
+    expect(html).not.toContain('Steve')
+    expect(html).toContain('+ New player')
     expect(html).toContain('Add 5 more players — you need at least 5')
   })
 })
@@ -587,7 +617,8 @@ describe('one scorer at a time: view-only phones (SPEC 5.14)', () => {
       ),
     )
     expect(html).toContain('Who’s scoring on this phone')
-    expect(html).toContain('value="Mike"')
+    expect(html).toContain('Mike')
+    expect(html).toContain('Change')
   })
 })
 
@@ -630,5 +661,137 @@ describe('take over: connection and presence (SPEC 5.14)', () => {
 
   it('waiting for the database to confirm: “Taking over…”', () => {
     expect(banner({ busy: true })).toContain('Taking over…')
+  })
+})
+
+describe('Phase 6c: profiles, End game, Past Games', () => {
+  const NACHO = newScorer('nacho-phone', 'Nacho', 0)
+
+  it('start screen: End game only on the scorer’s phone', () => {
+    expect(renderApp(buildSampleGame())).toContain('End game')
+    expect(renderApp(buildSampleGame(), GROUP, true, NACHO)).not.toContain('End game')
+  })
+
+  it('a renamed profile shows its new name and nickname in the game', () => {
+    const game = { ...buildSampleGame(), players: buildSampleGame().players.map((p) => ({ ...p, profileId: p.id })) }
+    const renamed = ROSTER.map((p) => (p.id === 'BP' ? { ...p, name: 'Big Paul', nickname: 'BIGP' } : p))
+    const html = text(
+      renderToString(
+        <App
+          group={GROUP}
+          state={{ game, lastPlayers: null, scorer: MIKE, rev: 1 }}
+          sync="synced"
+          actions={noActions}
+          onLeaveGroup={noop}
+          myId="me"
+          scorerName="Mike"
+          roster={renamed}
+        />,
+      ),
+    )
+    expect(html).toContain('Continue Game')
+    const grid = renderGame(withProfiles(game, renamed))
+    expect(grid).toContain('BIGP')
+    expect(grid).not.toContain('>BP<')
+  })
+
+  it('a note (e.g. a game ended automatically) shows until OK', () => {
+    const html = text(
+      renderToString(
+        <App
+          group={GROUP}
+          state={{ game: null, lastPlayers: null, scorer: null, rev: 1 }}
+          sync="synced"
+          actions={noActions}
+          onLeaveGroup={noop}
+          notes={[{ title: 'Game ended automatically', message: 'Your game from Fri, Dec 4 was ended automatically…' }]}
+        />,
+      ),
+    )
+    expect(html).toContain('Game ended automatically')
+    expect(html).toContain('Your game from Fri, Dec 4')
+  })
+
+  it('final totals: every player in points and dollars, highest first', () => {
+    const html = text(renderToString(<FinalScreen game={buildSampleGame()} onDone={noop} />))
+    expect(html).toContain('Final totals')
+    expect(html).toContain('6 hands')
+    expect(html.indexOf('Nacho')).toBeLessThan(html.indexOf('Big P'))
+    expect(html).toContain('$3.25') // Nacho 13 points
+    expect(html).toContain('−$5.50') // Big P −22 points
+  })
+
+  it('a past game in the list: date, hands, players, biggest winner and loser, labels', () => {
+    const game = { ...buildSampleGame(), startedOffline: true }
+    const html = text(renderToString(<PastGameLine past={{ id: 'g', game, source: 'auto-ended' }} roster={[]} />))
+    expect(html).toContain('Thu, Dec 3 · 6 hands')
+    expect(html).toContain('CO · NA · CU · NI · ST · OS · BP')
+    expect(html).toContain('Biggest winner: Nacho +13 (+$3.25)')
+    expect(html).toContain('Biggest loser: Big P −30 (−$7.50)')
+    expect(html).toContain('Started offline')
+    expect(html).toContain('Ended automatically')
+  })
+
+  it('past games are listed newest first', () => {
+    const g = (date: string, savedAt: number) => ({ id: date + savedAt, game: { ...buildSampleGame(), date }, savedAt })
+    expect(newestFirst([g('2026-11-01', 1), g('2026-12-01', 1), g('2026-12-01', 5)]).map((p) => p.id)).toEqual([
+      '2026-12-015',
+      '2026-12-011',
+      '2026-11-011',
+    ])
+  })
+
+  it('a past game opens read-only: the grid, Points / $, Back and Delete; nothing to change it', () => {
+    const html = text(
+      renderToString(
+        <GameScreen
+          game={buildSampleGame()}
+          archived={{ title: 'Thu, Dec 3 · 6 hands', labels: ['Started offline'], onBack: noop, onDelete: noop }}
+          onChange={noop}
+          unit="money"
+          onToggleUnit={noop}
+          onScoreHand={noop}
+          onEditHand={noop}
+          onPayment={noop}
+          onPlayers={noop}
+          onHome={noop}
+        />,
+      ),
+    )
+    expect(html).toContain('Thu, Dec 3 · 6 hands')
+    expect(html).toContain('Started offline')
+    expect(html).toContain('Back')
+    expect(html).toContain('Delete')
+    expect(html).toContain('Points')
+    expect(html).toContain('−$5.50')
+    for (const gone of ['Score next hand', 'Add doublers', 'Payment<', 'Players<', 'Take over', 'Dealer:']) {
+      expect(html).not.toContain(gone)
+    }
+  })
+
+  it('roster: active profiles, + New player, archived hidden until asked', () => {
+    const html = text(renderToString(<RosterScreen roster={ROSTER} played={new Set()} onSave={noop} onDelete={noop} onDone={noop} />))
+    expect(html).toContain('Roster')
+    expect(html).toContain('+ New player')
+    expect(html).toContain('Commy')
+    expect(html).not.toContain('Steve')
+    expect(html).toContain('Show archived (1)')
+  })
+
+  it('players screen: add a player from the roster (those already playing aren’t offered)', () => {
+    const game = startNewGame(SAMPLE_PLAYERS.slice(0, 5).map((p) => ({ ...p, profileId: p.id })), '2026-12-04')
+    const html = text(renderToString(<PlayersScreen game={game} roster={ROSTER} onChange={noop} onDone={noop} />))
+    expect(html).toContain('Tap someone from the roster')
+    expect(html).toContain('Other Steph')
+    expect(html).toContain('Big P')
+    expect(html.match(/class="pick-name">Commy</g)).toBeNull()
+    expect(html).toContain('+ New player')
+  })
+
+  it('"Who’s scoring on this phone?" is a pick from the roster', () => {
+    const html = text(renderToString(<ScorerPickerDialog roster={ROSTER} onPick={noop} onCreate={noop} onCancel={noop} />))
+    expect(html).toContain('Who’s scoring on this phone?')
+    expect(html).toContain('Nacho')
+    expect(html).toContain('+ New player')
   })
 })

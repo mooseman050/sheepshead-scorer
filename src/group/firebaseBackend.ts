@@ -9,7 +9,9 @@
 //                                        lastPlayers, updatedAt
 //   groups/{groupId}/presence/scorer     uid, lastSeen: the scorer's phone checks
 //                                        in about every 30 seconds while online
-//   groups/{groupId}/pastGames/{id}      game, savedAt, source
+//   groups/{groupId}/pastGames/{id}      game, savedAt, source (ended, auto-ended,
+//                                        replaced, imported, started-offline)
+//   groups/{groupId}/roster/{profileId}  name, nickname, venmo, archived, updatedAt
 // Who may read and write what is set by the security rules in firestore.rules.
 //
 // Offline: Firestore keeps a copy of everything on the phone (in IndexedDB,
@@ -27,6 +29,7 @@ import {
 import {
   collection,
   connectFirestoreEmulator,
+  deleteDoc,
   doc,
   type DocumentSnapshot,
   type Firestore,
@@ -42,9 +45,10 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore'
-import { isGame, isPlayerList } from '../storage'
+import type { Profile } from '../engine'
+import { isGame, isPlayerList, isProfile } from '../storage'
 import { isScorerRecord, scorerChanged } from './scorer'
-import type { GroupBackend, GroupInfo, GroupState, PastGame, Presence, SyncStatus } from './types'
+import type { GroupBackend, GroupInfo, GroupState, PastGame, PastSource, Presence, SyncStatus } from './types'
 
 /**
  * The web settings from the Firebase console (Project settings → Your apps).
@@ -71,15 +75,24 @@ function toInfo(snap: DocumentSnapshot): GroupInfo | null {
   return { name: typeof data.name === 'string' ? data.name : 'Group', practice: data.practice === true }
 }
 
+/** A database time as milliseconds (a change still on its way: an estimate), or null. */
+function millis(value: unknown): number | null {
+  const time = value as { toMillis?: () => number } | undefined
+  return typeof time?.toMillis === 'function' ? time.toMillis() : null
+}
+
 function toState(snap: DocumentSnapshot): GroupState {
-  const data = snap.exists() ? snap.data() : {}
+  const data = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : {}
   return {
     game: isGame(data.game) ? data.game : null,
     lastPlayers: isPlayerList(data.lastPlayers) ? data.lastPlayers : null,
     scorer: isScorerRecord(data.scorer) ? data.scorer : null,
     rev: typeof data.rev === 'number' ? data.rev : 0,
+    updatedAt: millis(data.updatedAt),
   }
 }
+
+const PAST_SOURCES: PastSource[] = ['ended', 'auto-ended', 'replaced', 'imported', 'started-offline']
 
 function toPresence(snap: DocumentSnapshot): Presence | null {
   if (!snap.exists()) return null
@@ -144,6 +157,13 @@ export function createFirebaseBackend(): GroupBackend {
   const stateRef = (id: string) => doc(firebase().db, 'groups', id, 'state', 'current')
   const pastRef = (id: string, pastId: string) => doc(firebase().db, 'groups', id, 'pastGames', pastId)
   const presenceRef = (id: string) => doc(firebase().db, 'groups', id, 'presence', 'scorer')
+  const rosterRef = (id: string) => collection(firebase().db, 'groups', id, 'roster')
+  const profileRef = (id: string, profileId: string) => doc(firebase().db, 'groups', id, 'roster', profileId)
+  const pastDoc = (past: PastGame, source?: PastSource) => ({
+    game: past.game,
+    savedAt: serverTimestamp(),
+    source: source ?? past.source ?? 'ended',
+  })
 
   const backend: GroupBackend = {
     signIn() {
@@ -182,11 +202,29 @@ export function createFirebaseBackend(): GroupBackend {
           const options = { includeMetadataChanges: true }
           stops.push(onSnapshot(groupRef(id), options, (snap) => watcher.info(toInfo(snap)), watcher.error))
           stops.push(
-            onSnapshot(stateRef(id), options, (snap) => watcher.state(toState(snap), syncOf(snap)), watcher.error),
+            onSnapshot(stateRef(id), options, (snap) => watcher.state(toState(snap), syncOf(snap), !snap.metadata.fromCache), watcher.error),
           )
           if (watcher.presence) {
             const presence = watcher.presence
             stops.push(onSnapshot(presenceRef(id), (snap) => presence(toPresence(snap)), watcher.error))
+          }
+          if (watcher.roster) {
+            const roster = watcher.roster
+            stops.push(
+              onSnapshot(
+                rosterRef(id),
+                options,
+                (snap) => {
+                  const profiles: Profile[] = []
+                  snap.forEach((d) => {
+                    const p = { id: d.id, ...d.data() }
+                    if (isProfile(p)) profiles.push({ id: p.id, name: p.name, nickname: p.nickname, venmo: p.venmo, archived: p.archived })
+                  })
+                  roster(profiles, !snap.metadata.fromCache)
+                },
+                watcher.error,
+              ),
+            )
           }
         },
         (e: unknown) => {
@@ -209,7 +247,7 @@ export function createFirebaseBackend(): GroupBackend {
     startGame(id, fresh, keep: PastGame | null, scorer, rev) {
       // Both changes happen together, or neither does.
       const batch = writeBatch(firebase().db)
-      if (keep) batch.set(pastRef(id, keep.id), { game: keep.game, savedAt: serverTimestamp(), source: 'replaced' })
+      if (keep) batch.set(pastRef(id, keep.id), pastDoc(keep, 'replaced'))
       batch.set(stateRef(id), { game: fresh, lastPlayers: fresh.players, scorer, rev, updatedAt: serverTimestamp() })
       return batch.commit()
     },
@@ -243,6 +281,37 @@ export function createFirebaseBackend(): GroupBackend {
       )
     },
 
+    endGame(id, past, rev) {
+      // Both changes happen together, or neither does: if the database
+      // refuses to end it (someone else took over, or it isn't 24 hours old
+      // yet), it isn't added to Past Games either.
+      const batch = writeBatch(firebase().db)
+      batch.set(pastRef(id, past.id), pastDoc(past))
+      batch.set(stateRef(id), { game: null, rev, updatedAt: serverTimestamp() }, { mergeFields: ['game', 'rev', 'updatedAt'] })
+      return batch.commit()
+    },
+
+    addPastGame(id, past) {
+      return setDoc(pastRef(id, past.id), pastDoc(past))
+    },
+
+    updatePastGame(id, pastId, game) {
+      return setDoc(pastRef(id, pastId), { game }, { mergeFields: ['game'] })
+    },
+
+    deletePastGame(id, pastId) {
+      return deleteDoc(pastRef(id, pastId))
+    },
+
+    saveProfile(id, profile) {
+      const { name, nickname, venmo, archived } = profile
+      return setDoc(profileRef(id, profile.id), { name, nickname, venmo, archived, updatedAt: serverTimestamp() })
+    },
+
+    deleteProfile(id, profileId) {
+      return deleteDoc(profileRef(id, profileId))
+    },
+
     renameGroup(id, name) {
       return updateDoc(groupRef(id), { name })
     },
@@ -252,8 +321,10 @@ export function createFirebaseBackend(): GroupBackend {
       const snaps = await getDocs(collection(firebase().db, 'groups', id, 'pastGames'))
       const past: PastGame[] = []
       snaps.forEach((snap) => {
-        const game: unknown = snap.data().game
-        if (isGame(game)) past.push({ id: snap.id, game })
+        const data = snap.data({ serverTimestamps: 'estimate' })
+        const game: unknown = data.game
+        const source = PAST_SOURCES.find((s) => s === data.source)
+        if (isGame(game)) past.push({ id: snap.id, game, source, savedAt: millis(data.savedAt) })
       })
       return past
     },
@@ -261,7 +332,11 @@ export function createFirebaseBackend(): GroupBackend {
     applyImport(id, plan, scorer, rev) {
       const batch = writeBatch(firebase().db)
       for (const p of plan.addPast) {
-        batch.set(pastRef(id, p.id), { game: p.game, savedAt: serverTimestamp(), source: 'imported' })
+        batch.set(pastRef(id, p.id), pastDoc(p, 'imported'))
+      }
+      for (const profile of plan.addProfiles ?? []) {
+        const { name, nickname, venmo, archived } = profile
+        batch.set(profileRef(id, profile.id), { name, nickname, venmo, archived, updatedAt: serverTimestamp() })
       }
       if (plan.setGame) {
         batch.set(stateRef(id), {

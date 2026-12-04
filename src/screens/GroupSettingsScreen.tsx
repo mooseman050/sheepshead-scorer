@@ -7,7 +7,8 @@ import { InviteCard } from '../components/InviteCard'
 import { SyncLine } from '../components/SyncLine'
 import { formatCode } from '../group/code'
 import { isApple, isInstalledApp } from '../group/device'
-import { cleanScorerName, SCORER_NAME_MAX } from '../group/scorer'
+import { ScorerPickerDialog } from '../components/ScorerDialogs'
+import type { Profile } from '../engine'
 import type { SyncStatus } from '../group/types'
 import type { Membership } from '../storage'
 import { MAX_GROUP_NAME } from './WelcomeScreen'
@@ -17,7 +18,11 @@ interface Props {
   sync: SyncStatus
   /** The name of whoever scores on this phone (SPEC 5.14), or null if never asked. */
   scorerName?: string | null
-  onScorerName?: (name: string) => void
+  /** Their roster profile, if chosen. */
+  scorerProfileId?: string | null
+  roster?: Profile[]
+  onScorerProfile?: (profileId: string) => void
+  onCreateProfile?: (profile: Profile) => void
   onRename: (name: string) => void
   onLeaveGroup: () => void
   onDone: () => void
@@ -27,14 +32,16 @@ export function GroupSettingsScreen({
   group,
   sync,
   scorerName = null,
-  onScorerName = () => {},
+  scorerProfileId = null,
+  roster = [],
+  onScorerProfile = () => {},
+  onCreateProfile = () => {},
   onRename,
   onLeaveGroup,
   onDone,
 }: Props) {
   const [name, setName] = useState(group.name)
-  const [myName, setMyName] = useState(scorerName ?? '')
-  const myClean = cleanScorerName(myName)
+  const [picking, setPicking] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const trimmed = name.trim()
   const installed = isInstalledApp()
@@ -77,26 +84,13 @@ export function GroupSettingsScreen({
       <section className="card" aria-labelledby="scorer-name-title">
         <h2 id="scorer-name-title">Who’s scoring on this phone</h2>
         <div className="rename-row">
-          <label className="field grow">
-            <span className="visually-hidden">Scorer name</span>
-            <input
-              value={myName}
-              maxLength={SCORER_NAME_MAX}
-              placeholder="Not set yet"
-              onChange={(e) => setMyName(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="button"
-            disabled={!myClean || myClean === scorerName}
-            onClick={() => onScorerName(myClean)}
-          >
-            Save
+          <p className="grow scorer-now">{scorerName ?? <span className="muted">Not set yet</span>}</p>
+          <button type="button" className="button" onClick={() => setPicking(true)}>
+            Change
           </button>
         </div>
         <p className="muted small-print">
-          Shown to the other phones while this phone is scoring, e.g. “{myClean || 'Mike'} is scoring”.
+          Shown to the other phones while this phone is scoring, e.g. “{scorerName || 'Mike'} is scoring”.
         </p>
       </section>
 
@@ -125,6 +119,19 @@ export function GroupSettingsScreen({
           Done
         </button>
       </div>
+
+      {picking && (
+        <ScorerPickerDialog
+          roster={roster}
+          current={scorerProfileId}
+          onPick={(id) => {
+            onScorerProfile(id)
+            setPicking(false)
+          }}
+          onCreate={onCreateProfile}
+          onCancel={() => setPicking(false)}
+        />
+      )}
 
       {leaving && (
         <ConfirmDialog

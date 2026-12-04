@@ -14,12 +14,14 @@ import {
   recordPayment,
   removePayment,
   startNewGame,
+  withProfiles,
   type Game,
   type HandEntry,
   type PaymentEntry,
   type Player,
+  type Profile,
 } from './engine'
-import { LostChangesDialog, NoticeDialog, ScorerNameDialog } from './components/ScorerDialogs'
+import { LostChangesDialog, NoticeDialog, ScorerPickerDialog } from './components/ScorerDialogs'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { todayISO, type ScoreUnit } from './format'
 import {
@@ -33,22 +35,37 @@ import {
   takeOverMessage,
   type Interrupted,
 } from './group/scorer'
-import type { TakeOverResult } from './group/session'
-import type { GroupState, ImportPlan, Presence, SyncStatus } from './group/types'
+import type { Note, TakeOverResult } from './group/session'
+import type { GroupState, ImportPlan, PastGame, Presence, SyncStatus } from './group/types'
 import type { LostChanges } from './group/unsaved'
+import { FinalScreen } from './screens/FinalScreen'
 import { GameScreen } from './screens/GameScreen'
 import { GroupSettingsScreen } from './screens/GroupSettingsScreen'
 import { HandScreen } from './screens/HandScreen'
+import { pastLabels, PastGamesScreen } from './screens/PastGamesScreen'
 import { PaymentScreen } from './screens/PaymentScreen'
 import { PlayersScreen } from './screens/PlayersScreen'
+import { RosterScreen } from './screens/RosterScreen'
 import { SetupScreen } from './screens/SetupScreen'
 import { StartScreen } from './screens/StartScreen'
 import type { AllData, Membership } from './storage'
+import { formatDate as formatDay } from './format'
 
-type Screen = 'start' | 'setup' | 'game' | 'players' | 'hand' | 'payment' | 'group'
+type Screen =
+  | 'start'
+  | 'setup'
+  | 'game'
+  | 'players'
+  | 'hand'
+  | 'payment'
+  | 'group'
+  | 'roster'
+  | 'past'
+  | 'pastGame'
+  | 'final'
 
 /** Screens that only open from a button or a row, never from Back/Forward. */
-const FORMS: Screen[] = ['hand', 'payment']
+const FORMS: Screen[] = ['hand', 'payment', 'final']
 
 /** Changes to the group's data. They show on this phone at once and reach other phones within a second or two. */
 export interface GroupActions {
@@ -63,6 +80,18 @@ export interface GroupActions {
   takeOver: () => Promise<TakeOverResult>
   /** Saves the name of whoever scores on this phone. */
   setScorerName: (name: string) => void
+  /** "Who's scoring on this phone?": a roster profile. */
+  setScorerProfile: (profileId: string) => void
+  /** End game (scorer only): it moves to Past Games. Gives the final game, or null. */
+  endGame: () => Game | null
+  /** Adds or changes a roster profile. */
+  saveProfile: (profile: Profile) => void
+  /** Deletes a profile that never played. */
+  deleteProfile: (profileId: string) => void
+  listPastGames: () => Promise<PastGame[]>
+  deletePastGame: (pastId: string) => Promise<void>
+  /** The first note was read. */
+  dismissNote: () => void
   /** The list of changes that couldn't be saved was read. */
   dismissLost: () => void
   /** Throws the game in progress away without saving it. */
@@ -88,6 +117,12 @@ interface Props {
   lost?: LostChanges | null
   /** When the scorer's phone was last seen online. */
   presence?: Presence | null
+  /** The group's player profiles (empty while loading). */
+  roster?: Profile[]
+  /** The roster profile of whoever scores on this phone, or null. */
+  scorerProfileId?: string | null
+  /** Short messages to show, oldest first (e.g. a game was ended automatically). */
+  notes?: Note[]
 }
 
 /** How often the "is the scorer online?" check is refreshed on screen. */
@@ -99,7 +134,9 @@ const SCORER_ONLY: Screen[] = ['hand', 'payment', 'players']
 function App(props: Props) {
   const { group, state, sync, actions, onLeaveGroup } = props
   const { myId = null, scorerName = null, lost = null, presence = null } = props
-  const game = state?.game ?? null
+  const { roster = [], scorerProfileId = null, notes = [] } = props
+  // Every name and nickname comes from the player's profile, so renames show everywhere (SPEC 5.11).
+  const game = state?.game ? withProfiles(state.game, roster) : null
   const scorer = state?.scorer ?? null
   /** True on the scorer's phone: only it can change the game (SPEC 5.14). */
   const scoring = !!game && isMe(scorer, myId)
@@ -121,8 +158,18 @@ function App(props: Props) {
   const [paymentIndex, setPaymentIndex] = useState<number | null>(null)
   /** The score view shows points or dollars (SPEC 3.8). */
   const [unit, setUnit] = useState<ScoreUnit>('points')
-  /** Waiting for "Who's scoring on this phone?": what to do once the name is saved. */
+  /** Waiting for "Who's scoring on this phone?": what to do once it's chosen. */
   const [nameFor, setNameFor] = useState<{ then: () => void } | null>(null)
+  /** The game just ended, for the final totals. */
+  const [finalGame, setFinalGame] = useState<Game | null>(null)
+  /** The past game being looked at. */
+  const [openPast, setOpenPast] = useState<PastGame | null>(null)
+  /** A past game waiting for "Delete?" to be confirmed. */
+  const [deletingPast, setDeletingPast] = useState<PastGame | null>(null)
+  /** Counts deletions, so the Past Games list loads again. */
+  const [pastVersion, setPastVersion] = useState(0)
+  /** Profiles that played in a game (for the Roster: those can't be deleted), or null while loading. */
+  const [played, setPlayed] = useState<Set<string> | null>(null)
   /**
    * Taking over: 'confirm' (scorer online, or nobody scoring), or for a scorer
    * whose phone looks offline, 'warn' then 'confirm-offline' (SPEC 5.14).
@@ -179,10 +226,40 @@ function App(props: Props) {
     })
   }
 
-  /** Runs `then` once this phone has a scorer name (asks for it the first time). */
+  /** Runs `then` once this phone's scorer is a roster profile (asks the first time). */
   function withScorerName(then: () => void) {
-    if (scorerName) then()
+    if (scorerName && scorerProfileId && roster.some((p) => p.id === scorerProfileId)) then()
     else setNameFor({ then })
+  }
+
+  // The Roster needs to know who has played (they can only be archived, never deleted).
+  const { listPastGames } = actions
+  useEffect(() => {
+    if (screen !== 'roster') return
+    let live = true
+    setPlayed(null)
+    listPastGames().then(
+      (past) => {
+        if (!live) return
+        const ids = new Set<string>()
+        for (const g of [...past.map((p) => p.game), ...(state?.game ? [state.game] : [])]) {
+          for (const p of g.players) if (p.profileId) ids.add(p.profileId)
+        }
+        setPlayed(ids)
+      },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+    // Only when the Roster opens.
+  }, [screen, listPastGames])
+
+  function endGame() {
+    const final = actions.endGame()
+    if (!final) return
+    setFinalGame(withProfiles(final, roster))
+    go('final', true)
   }
 
   // The phone's Back button/gesture goes to the previous screen instead of leaving the app.
@@ -193,7 +270,7 @@ function App(props: Props) {
       // The phone's "forward" swipe must never reopen a form that was closed
       // (the payment form or a hand): go to the score view instead.
       if (FORMS.includes(next)) {
-        next = 'game'
+        next = next === 'final' ? 'start' : 'game'
         history.replaceState({ screen: next }, '')
       }
       setScreen(next)
@@ -301,18 +378,39 @@ function App(props: Props) {
         />
       )}
       {nameFor && (
-        <ScorerNameDialog
+        <ScorerPickerDialog
+          roster={roster}
+          current={scorerProfileId}
           onCancel={() => setNameFor(null)}
-          onSave={(name) => {
-            actions.setScorerName(name)
+          onCreate={actions.saveProfile}
+          onPick={(id) => {
+            actions.setScorerProfile(id)
             const { then } = nameFor
             setNameFor(null)
             then()
           }}
         />
       )}
+      {deletingPast && (
+        <ConfirmDialog
+          title="Delete this past game?"
+          message="This removes it from history and stats for everyone."
+          confirmLabel="Delete"
+          onCancel={() => setDeletingPast(null)}
+          onConfirm={() => {
+            const past = deletingPast
+            setDeletingPast(null)
+            void actions.deletePastGame(past.id).then(() => setPastVersion((v) => v + 1))
+            setOpenPast(null)
+            history.back()
+          }}
+        />
+      )}
       {notice && <NoticeDialog title={notice.title} message={notice.message} onOk={() => setNotice(null)} />}
       {lost && !notice && <LostChangesDialog lost={lost} onOk={actions.dismissLost} />}
+      {!notice && !lost && notes.length > 0 && (
+        <NoticeDialog title={notes[0].title} message={notes[0].message} onOk={actions.dismissNote} />
+      )}
     </>
   )
 
@@ -327,7 +425,66 @@ function App(props: Props) {
     // A phone that isn't scoring can't open the screens that change the game.
     const shown: Screen = !scoring && SCORER_ONLY.includes(screen) ? 'game' : screen
     if (shown === 'setup') {
-      return <SetupScreen lastPlayers={state?.lastPlayers ?? null} onStart={startGame} onCancel={() => history.back()} />
+      return (
+        <SetupScreen
+          roster={roster}
+          lastPlayers={state?.lastPlayers ?? null}
+          onCreateProfile={actions.saveProfile}
+          onStart={startGame}
+          onCancel={() => history.back()}
+        />
+      )
+    }
+    if (shown === 'roster') {
+      return (
+        <RosterScreen
+          roster={roster}
+          played={played}
+          onSave={actions.saveProfile}
+          onDelete={actions.deleteProfile}
+          onDone={() => history.back()}
+        />
+      )
+    }
+    if (shown === 'final' && finalGame) {
+      return <FinalScreen game={finalGame} onDone={() => go('start', true)} />
+    }
+    if (shown === 'past') {
+      return (
+        <PastGamesScreen
+          load={listPastGames}
+          roster={roster}
+          version={pastVersion}
+          onOpen={(past) => {
+            setOpenPast(past)
+            go('pastGame')
+          }}
+          onDone={() => history.back()}
+        />
+      )
+    }
+    if (shown === 'pastGame' && openPast) {
+      const pastGame = withProfiles(openPast.game, roster)
+      const hands = pastGame.entries.filter((e) => e.kind === 'hand').length
+      return (
+        <GameScreen
+          game={pastGame}
+          archived={{
+            title: `${formatDay(pastGame.date)} · ${hands} hand${hands === 1 ? '' : 's'}`,
+            labels: pastLabels(openPast),
+            onBack: () => history.back(),
+            onDelete: () => setDeletingPast(openPast),
+          }}
+          onChange={() => {}}
+          unit={unit}
+          onToggleUnit={() => setUnit((u) => (u === 'points' ? 'money' : 'points'))}
+          onScoreHand={() => {}}
+          onEditHand={() => {}}
+          onPayment={() => {}}
+          onPlayers={() => {}}
+          onHome={() => go('start')}
+        />
+      )
     }
     if (shown === 'group') {
       return (
@@ -335,7 +492,10 @@ function App(props: Props) {
           group={group}
           sync={sync}
           scorerName={scorerName}
-          onScorerName={actions.setScorerName}
+          scorerProfileId={scorerProfileId}
+          roster={roster}
+          onScorerProfile={actions.setScorerProfile}
+          onCreateProfile={actions.saveProfile}
           onRename={actions.rename}
           onLeaveGroup={onLeaveGroup}
           onDone={() => history.back()}
@@ -401,7 +561,15 @@ function App(props: Props) {
       )
     }
     if (game && shown === 'players') {
-      return <PlayersScreen game={game} onChange={changeGame} onDone={() => history.back()} />
+      return (
+        <PlayersScreen
+          game={game}
+          roster={roster}
+          onSaveProfile={actions.saveProfile}
+          onChange={changeGame}
+          onDone={() => history.back()}
+        />
+      )
     }
     return (
       <StartScreen
@@ -417,6 +585,9 @@ function App(props: Props) {
         }}
         onNewGame={() => go('setup')}
         onDiscard={actions.discardGame}
+        onEndGame={endGame}
+        onPastGames={() => go('past')}
+        onRoster={() => go('roster')}
         onGroupSettings={() => go('group')}
         loadData={actions.loadData}
         planImport={actions.planImport}

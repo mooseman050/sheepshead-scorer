@@ -5,12 +5,17 @@
 //   - which group it's in (and that group's name, to show it while offline),
 //   - when it last exported a backup,
 //   - the name of whoever scores on this phone (SPEC 5.14),
+//   - which roster profile scores on this phone (per group, SPEC 5.14),
 //   - changes it made as the scorer that the database hasn't confirmed yet,
 //     and any that were refused because someone else took over scoring,
+//   - a game started with no connection, until it reaches the group (SPEC 5.7),
+//   - the game in progress it last saw, to say if it was ended automatically,
 //   - and, from before groups existed, any games it saved on its own
 //     ("old phone-only data"), so they can be copied into a group once.
 // Everything is saved as text (JSON) under a few fixed names ("keys").
-import type { Game, Player } from './engine'
+import type { Game, Player, Profile } from './engine'
+import type { Scorer } from './group/scorer'
+import { isScorerRecord } from './group/scorer'
 import type { LostChanges, Outbox } from './group/unsaved'
 
 /** Where games were saved on the phone before groups (Phases 2–6a). Only read now. */
@@ -26,6 +31,9 @@ const LEGACY_DONE_KEY = 'sheepshead.legacyCopiedTo'
 const SCORER_NAME_KEY = 'sheepshead.scorerName'
 const OUTBOX_KEY = 'sheepshead.unconfirmed'
 const LOST_KEY = 'sheepshead.unsaved'
+const SCORER_PROFILE_KEY = 'sheepshead.scorerProfile'
+const OFFLINE_GAME_KEY = 'sheepshead.offlineGame'
+const LAST_SEEN_KEY = 'sheepshead.lastSeenGame'
 
 /** Bump this if the saved format changes, so old saves can be upgraded. */
 const FORMAT_VERSION = 1
@@ -88,6 +96,22 @@ export function isGameList(v: unknown): v is Game[] {
   return Array.isArray(v) && v.every(isGame)
 }
 
+export function isProfile(v: unknown): v is Profile {
+  const p = v as Profile
+  return (
+    !!p &&
+    typeof p.id === 'string' &&
+    typeof p.name === 'string' &&
+    typeof p.nickname === 'string' &&
+    typeof p.venmo === 'string' &&
+    typeof p.archived === 'boolean'
+  )
+}
+
+export function isProfileList(v: unknown): v is Profile[] {
+  return Array.isArray(v) && v.every(isProfile)
+}
+
 // ---- Which group this phone is in ----
 
 /** The group this phone is in. The name and practice flag are a copy, for showing offline. */
@@ -117,11 +141,13 @@ export function clearMembership(store = defaultStore()): void {
 
 // ---- All of a group's data at once (for backups) ----
 
-/** Everything in a backup: a game in progress, the last players, and past games. */
+/** Everything in a backup: a game in progress, the last players, past games and the roster. */
 export interface AllData {
   currentGame: Game | null
   lastPlayers: Player[] | null
   pastGames: Game[]
+  /** The group's player profiles (backup version 2 and later; missing = none). */
+  roster?: Profile[]
 }
 
 // ---- Old phone-only data (from before groups) ----
@@ -172,11 +198,65 @@ export function saveScorerName(name: string, store = defaultStore()): void {
   write(store, SCORER_NAME_KEY, name)
 }
 
+/** The roster profile of whoever scores on this phone, in this group, or null if not chosen yet. */
+export function loadScorerProfile(groupId: string, store = defaultStore()): string | null {
+  return read(store, `${SCORER_PROFILE_KEY}.${groupId}`, isText)
+}
+
+export function saveScorerProfile(groupId: string, profileId: string, store = defaultStore()): void {
+  write(store, `${SCORER_PROFILE_KEY}.${groupId}`, profileId)
+}
+
+// ---- A game started with no connection, until it reaches the group (SPEC 5.7) ----
+
+/** A game started on this phone while offline: it isn't the group's game in progress yet. */
+export interface OfflineGame {
+  game: Game
+  /** This phone as its scorer; `lastActive` = when it last changed (for auto-end). */
+  scorer: Scorer
+}
+
+function isOfflineGame(v: unknown): v is OfflineGame {
+  const o = v as OfflineGame
+  return !!o && isGame(o.game) && isScorerRecord(o.scorer)
+}
+
+export function loadOfflineGame(groupId: string, store = defaultStore()): OfflineGame | null {
+  return read(store, `${OFFLINE_GAME_KEY}.${groupId}`, isOfflineGame)
+}
+
+export function saveOfflineGame(groupId: string, game: OfflineGame | null, store = defaultStore()): void {
+  if (game) write(store, `${OFFLINE_GAME_KEY}.${groupId}`, game)
+  else store?.removeItem(`${OFFLINE_GAME_KEY}.${groupId}`)
+}
+
+// ---- The game in progress this phone last saw (to tell if it was auto-ended) ----
+
+/** Its Past Games ID (see pastGameId) and date. */
+export interface LastSeenGame {
+  pastId: string
+  date: string
+}
+
+function isLastSeen(v: unknown): v is LastSeenGame {
+  const l = v as LastSeenGame
+  return !!l && typeof l.pastId === 'string' && typeof l.date === 'string'
+}
+
+export function loadLastSeenGame(groupId: string, store = defaultStore()): LastSeenGame | null {
+  return read(store, `${LAST_SEEN_KEY}.${groupId}`, isLastSeen)
+}
+
+export function saveLastSeenGame(groupId: string, seen: LastSeenGame | null, store = defaultStore()): void {
+  if (seen) write(store, `${LAST_SEEN_KEY}.${groupId}`, seen)
+  else store?.removeItem(`${LAST_SEEN_KEY}.${groupId}`)
+}
+
 // ---- The scorer's changes the database hasn't confirmed yet (per group) ----
 
 function isOutbox(v: unknown): v is Outbox {
   const o = v as Outbox
-  return !!o && isGame(o.mine) && (o.base === null || isGame(o.base))
+  return !!o && isGame(o.mine) && (o.base === null || isGame(o.base)) && (o.ended === undefined || typeof o.ended === 'boolean')
 }
 
 export function loadOutbox(groupId: string, store = defaultStore()): Outbox | null {

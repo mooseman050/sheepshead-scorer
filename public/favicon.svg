@@ -1,25 +1,52 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Sheepshead Scorer icon: a sheep on a gold playing card. -->
+  <!-- Sheepshead Scorer icon (original): a fluffy white cartoon sheep wearing a small gold crown, tilted. -->
   <rect width="512" height="512" fill="#111214"/>
-  <g transform="rotate(-7 256 256)">
-    <rect x="126" y="76" width="260" height="360" rx="30" fill="#f2c14e"/>
-    <rect x="142" y="92" width="228" height="328" rx="20" fill="none" stroke="#111214" stroke-width="6" opacity="0.35"/>
+  <g id="sheep">
     <!-- legs -->
-    <rect x="206" y="300" width="20" height="70" rx="8" fill="#111214"/>
-    <rect x="292" y="300" width="20" height="70" rx="8" fill="#111214"/>
-    <!-- wool -->
+    <rect x="196" y="378" width="34" height="74" rx="15" fill="#2e3138"/>
+    <rect x="282" y="378" width="34" height="74" rx="15" fill="#2e3138"/>
+    <!-- fluffy body -->
     <g fill="#ffffff">
-      <circle cx="232" cy="222" r="42"/>
-      <circle cx="286" cy="214" r="42"/>
-      <circle cx="330" cy="250" r="40"/>
-      <circle cx="312" cy="300" r="40"/>
-      <circle cx="256" cy="310" r="42"/>
-      <circle cx="212" cy="286" r="40"/>
-      <circle cx="270" cy="262" r="56"/>
+      <circle cx="256" cy="330" r="92"/>
+      <circle cx="172" cy="318" r="58"/>
+      <circle cx="340" cy="318" r="58"/>
+      <circle cx="190" cy="378" r="50"/>
+      <circle cx="322" cy="378" r="50"/>
+      <circle cx="256" cy="398" r="52"/>
+      <circle cx="194" cy="262" r="50"/>
+      <circle cx="318" cy="262" r="50"/>
     </g>
-    <!-- head -->
-    <ellipse cx="180" cy="236" rx="22" ry="12" fill="#111214" transform="rotate(-30 180 236)"/>
-    <ellipse cx="190" cy="262" rx="34" ry="44" fill="#111214"/>
-    <circle cx="178" cy="252" r="7" fill="#ffffff"/>
+    <!-- ears -->
+    <ellipse cx="162" cy="214" rx="44" ry="20" fill="#2e3138" transform="rotate(20 162 214)"/>
+    <ellipse cx="350" cy="214" rx="44" ry="20" fill="#2e3138" transform="rotate(-20 350 214)"/>
+    <ellipse cx="166" cy="216" rx="26" ry="9" fill="#f29bb0" transform="rotate(20 166 216)"/>
+    <ellipse cx="346" cy="216" rx="26" ry="9" fill="#f29bb0" transform="rotate(-20 346 216)"/>
+    <!-- face -->
+    <ellipse cx="256" cy="236" rx="74" ry="84" fill="#2e3138"/>
+    <!-- wool on top of the head -->
+    <g fill="#ffffff">
+      <circle cx="208" cy="158" r="36"/>
+      <circle cx="256" cy="142" r="40"/>
+      <circle cx="304" cy="158" r="36"/>
+    </g>
+    <!-- eyes -->
+    <circle cx="226" cy="226" r="17" fill="#ffffff"/>
+    <circle cx="286" cy="226" r="17" fill="#ffffff"/>
+    <circle cx="230" cy="230" r="9" fill="#111214"/>
+    <circle cx="290" cy="230" r="9" fill="#111214"/>
+    <circle cx="233" cy="226" r="3" fill="#ffffff"/>
+    <circle cx="293" cy="226" r="3" fill="#ffffff"/>
+    <!-- nose and smile -->
+    <ellipse cx="256" cy="272" rx="15" ry="10" fill="#f29bb0"/>
+    <path d="M236 290 Q256 306 276 290" fill="none" stroke="#f29bb0" stroke-width="7" stroke-linecap="round"/>
+    <!-- the crown, sitting askew -->
+    <g transform="translate(-10 26) rotate(-20 300 96)">
+      <path d="M244 120 L244 72 L268 96 L300 56 L332 96 L356 72 L356 120 Z" fill="#f2c14e" stroke="#b8862b" stroke-width="7" stroke-linejoin="round"/>
+      <rect x="240" y="110" width="120" height="22" rx="8" fill="#f2c14e" stroke="#b8862b" stroke-width="7"/>
+      <circle cx="244" cy="68" r="9" fill="#f2c14e" stroke="#b8862b" stroke-width="5"/>
+      <circle cx="300" cy="50" r="10" fill="#f2c14e" stroke="#b8862b" stroke-width="5"/>
+      <circle cx="356" cy="68" r="9" fill="#f2c14e" stroke="#b8862b" stroke-width="5"/>
+      <circle cx="300" cy="121" r="7" fill="#e0475f"/>
+    </g>
   </g>
 </svg>

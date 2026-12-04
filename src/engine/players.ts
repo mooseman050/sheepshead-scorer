@@ -17,6 +17,9 @@ export function defaultNickname(name: string): string {
   return letters.slice(0, 2).join('').toLocaleUpperCase()
 }
 
+/** Anyone with a name and nickname: a player in a game, or a roster profile. */
+export type NamedPerson = Pick<Player, 'id' | 'name' | 'nickname'>
+
 /** Longest nickname allowed (SPEC 3.1). */
 export const NICKNAME_MAX_LENGTH = 4
 
@@ -43,7 +46,7 @@ export function checkName(name: string): Check {
  * A nickname is 1 to 4 letters or numbers, not used by anyone else in the game.
  * `exceptId` is the player being edited, who may keep their own nickname.
  */
-export function checkNickname(nickname: string, players: Player[], exceptId?: PlayerId): Check {
+export function checkNickname(nickname: string, players: NamedPerson[], exceptId?: PlayerId): Check {
   const nick = cleanNickname(nickname)
   if (!/^[\p{L}\p{N}]{1,4}$/u.test(nick)) {
     return { ok: false, reason: `Nicknames are 1 to ${NICKNAME_MAX_LENGTH} letters or numbers` }
@@ -89,9 +92,11 @@ function assertOk(check: Check): void {
   if (!check.ok) throw new Error(check.reason)
 }
 
-/** Makes a new active player with a tidied name and nickname. */
-export function makePlayer(name: string, nickname: string, id: PlayerId = newPlayerId()): Player {
-  return { id, name: cleanName(name), nickname: cleanNickname(nickname), active: true }
+/** Makes a new active player with a tidied name and nickname (and its roster profile, if it has one). */
+export function makePlayer(name: string, nickname: string, id: PlayerId = newPlayerId(), profileId?: string): Player {
+  const player: Player = { id, name: cleanName(name), nickname: cleanNickname(nickname), active: true }
+  if (profileId) player.profileId = profileId
+  return player
 }
 
 /** Adds a player to the last seat of a list (used during setup). */
@@ -145,14 +150,14 @@ export function checkNewGame(players: Player[]): Check {
 export function startNewGame(players: Player[], date: string): Game {
   assertOk(checkNewGame(players))
   return createGame(
-    players.map((p) => makePlayer(p.name, p.nickname, p.id)),
+    players.map((p) => makePlayer(p.name, p.nickname, p.id, p.profileId)),
     date,
   )
 }
 
 /** The players to offer for a new game, from an earlier game: same order, all active. */
 export function playersForNewGame(players: Player[]): Player[] {
-  return players.map((p) => makePlayer(p.name, p.nickname, p.id))
+  return players.map((p) => makePlayer(p.name, p.nickname, p.id, p.profileId))
 }
 
 // ---- During a game (Players screen, SPEC 5.5) ------------------------------
