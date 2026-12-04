@@ -190,10 +190,17 @@ function App() {
   if (game && screen === 'players') {
     return <PlayersScreen game={game} onChange={changeGame} onDone={() => history.back()} />
   }
-  return <StartScreen game={game} onContinue={() => {
+  return (
+    <StartScreen
+      game={game}
+      onContinue={() => {
         setFocusIndex(null)
         go('game')
-      }} onNewGame={() => go('setup')} />
+      }}
+      onNewGame={() => go('setup')}
+      onRestored={() => setGame(loadCurrentGame())}
+    />
+  )
 }
 
 export default App

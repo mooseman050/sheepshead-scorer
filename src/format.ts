@@ -38,3 +38,18 @@ export function formatScoreChange(points: number, unit: ScoreUnit): string {
   if (unit === 'points') return formatChange(points)
   return points > 0 ? `+${formatMoney(points)}` : formatMoney(points)
 }
+
+/**
+ * How long ago something happened, counted in calendar days on this phone:
+ * "today", "yesterday", "3 days ago". Null → "Never".
+ */
+export function formatDaysAgo(time: string | null, now: Date): string {
+  if (!time) return 'Never'
+  const then = new Date(time)
+  if (Number.isNaN(then.getTime())) return 'Never'
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
+  const days = day(now) - day(then)
+  if (days <= 0) return 'today'
+  if (days === 1) return 'yesterday'
+  return `${days} days ago`
+}

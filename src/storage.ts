@@ -2,11 +2,18 @@
 // Everything is saved as text (JSON) under a few fixed names ("keys").
 import type { Game, Player } from './engine'
 
-const KEYS = {
+/**
+ * Every key holding app data. Anything added here must also go into the
+ * backup file (see backup.ts); a test checks that.
+ */
+export const KEYS = {
   current: 'sheepshead.currentGame',
   lastPlayers: 'sheepshead.lastPlayers',
   past: 'sheepshead.pastGames',
 }
+
+/** When the last backup was made. Not app data, so not in the backup itself. */
+const LAST_BACKUP_KEY = 'sheepshead.lastBackupAt'
 
 /** Bump this if the saved format changes, so old saves can be upgraded. */
 const FORMAT_VERSION = 1
@@ -14,7 +21,7 @@ const FORMAT_VERSION = 1
 /** The bits of the browser's storage we use. Tests pass in a pretend one. */
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-function defaultStore(): KeyValueStore | null {
+export function defaultStore(): KeyValueStore | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
   } catch {
@@ -44,14 +51,14 @@ function write(store: KeyValueStore | null, key: string, data: unknown): void {
   }
 }
 
-function isPlayerList(v: unknown): v is Player[] {
+export function isPlayerList(v: unknown): v is Player[] {
   return (
     Array.isArray(v) &&
     v.every((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && typeof p.nickname === 'string')
   )
 }
 
-function isGame(v: unknown): v is Game {
+export function isGame(v: unknown): v is Game {
   const g = v as Game
   return (
     !!g &&
@@ -63,7 +70,7 @@ function isGame(v: unknown): v is Game {
   )
 }
 
-function isGameList(v: unknown): v is Game[] {
+export function isGameList(v: unknown): v is Game[] {
   return Array.isArray(v) && v.every(isGame)
 }
 
@@ -96,4 +103,39 @@ export function replaceCurrentGame(game: Game, store = defaultStore()): void {
   const old = loadCurrentGame(store)
   if (old && old.entries.length > 0) write(store, KEYS.past, [...loadPastGames(store), old])
   saveCurrentGame(game, store)
+}
+
+/** Everything the app has saved, all at once (for backups). */
+export interface AllData {
+  currentGame: Game | null
+  lastPlayers: Player[] | null
+  pastGames: Game[]
+}
+
+export function loadAllData(store = defaultStore()): AllData {
+  return {
+    currentGame: loadCurrentGame(store),
+    lastPlayers: loadLastPlayers(store),
+    pastGames: loadPastGames(store),
+  }
+}
+
+/** Replaces everything the app has saved (restoring a backup). */
+export function replaceAllData(data: AllData, store = defaultStore()): void {
+  if (!store) return
+  if (data.currentGame) write(store, KEYS.current, data.currentGame)
+  else store.removeItem(KEYS.current)
+  if (data.lastPlayers) write(store, KEYS.lastPlayers, data.lastPlayers)
+  else store.removeItem(KEYS.lastPlayers)
+  if (data.pastGames.length > 0) write(store, KEYS.past, data.pastGames)
+  else store.removeItem(KEYS.past)
+}
+
+/** When the last backup was made (an ISO time like "2026-12-04T21:30:00.000Z"), or null. */
+export function loadLastBackupTime(store = defaultStore()): string | null {
+  return read(store, LAST_BACKUP_KEY, (v): v is string => typeof v === 'string')
+}
+
+export function saveLastBackupTime(time: string, store = defaultStore()): void {
+  write(store, LAST_BACKUP_KEY, time)
 }
