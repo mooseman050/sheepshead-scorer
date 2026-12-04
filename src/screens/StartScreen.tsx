@@ -1,5 +1,6 @@
 // Start screen (SPEC 5.1).
 import { useState } from 'react'
+import { BackupSection } from '../components/BackupSection'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { gameStatus, type Game } from '../engine'
 import { formatDate } from '../format'
@@ -8,9 +9,11 @@ interface Props {
   game: Game | null
   onContinue: () => void
   onNewGame: () => void
+  /** A backup was imported: reload the saved data. */
+  onRestored: () => void
 }
 
-export function StartScreen({ game, onContinue, onNewGame }: Props) {
+export function StartScreen({ game, onContinue, onNewGame, onRestored }: Props) {
   const [confirming, setConfirming] = useState(false)
 
   return (
@@ -40,6 +43,8 @@ export function StartScreen({ game, onContinue, onNewGame }: Props) {
           <small>Coming soon</small>
         </button>
       </div>
+
+      <BackupSection onRestored={onRestored} />
 
       {confirming && (
         <ConfirmDialog

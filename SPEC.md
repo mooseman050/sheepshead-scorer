@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.10 · Dec 4, 2026
-**Status:** Phases 0–5 done (v0.9 and v0.10 = changes after testing Phase 5). Next: Phase 6. This file is the source of truth for the app.
+**Version:** 0.11 · Dec 4, 2026
+**Status:** Phases 0–5 and 6a done (v0.9 and v0.10 = changes after testing Phase 5). Next: 6b. This file is the source of truth for the app.
+
+**Changes in v0.11 (planning Phase 6):** Phase 6 is split into 6a–6d (section 7); install to home screen, offline and update message (5.10); backup and restore from the start screen with a versioned file (5.9); new decisions for later phases: auto-end after 24 hours of no activity (5.1, 5.7), bump phrases spoken by the phone's voice with an editable list in Settings (5.8, 5.12), a saved player roster that new games pick from (5.11); Venmo payouts with a QR code added to ideas for later (8).
 
 **Changes in v0.10 (more changes after testing):** tap "Dealer: …" in the command box to choose who deals the next hand (default sitters and the rotation follow from that dealer); a third role button, 🪑 Sitting, next to P and ★ on the hand scoring screen; the score view always opens with the last row fully visible, its bottom edge right at the top of the command box (also after editing an older hand); full player names in the command box and in the left/rejoined rows; left/rejoined rows are thin (about half a hand row).
 
@@ -39,7 +41,7 @@ A **scoring-only** phone app for our Sheepshead group. We deal and play with rea
 | Tests | Vitest automated tests for all scoring math | Proves the math is right; good portfolio practice |
 | Hosting | GitHub Pages (free) | Code and app live in one place |
 | Data storage | On the scorekeeper's phone (browser storage / IndexedDB) | No accounts or servers needed for v1 |
-| Backup | Export / import a game file | Guards against lost browser data (see note) |
+| Backup | Export / import one backup file with all app data (5.9) | Guards against lost browser data (see note) |
 
 **Storage note:** a web app's saved data lives in that phone's browser. Clearing browser data deletes it, and iPhones can clear data for sites that aren't added to the home screen. The app should be installed to the home screen and offer a backup export.
 
@@ -176,6 +178,8 @@ At any time, record "**A pays B $X**":
 - **New Game**, **Continue Game** (if one is in progress), **Past Games**.
 - Starting a new game asks for confirmation if a game is in progress. If that game has any scored hands, it's kept for Past Games rather than deleted.
 - The game in progress is saved on the phone after every change.
+- **Backup** section: **Export backup** (with "Last backup: 3 days ago" or "Never" under it) and **Import backup**. See 5.9.
+- **Auto-end (Phase 6b):** if the current game has had no activity for 24 hours (nothing added or changed), it ends automatically and moves to Past Games. The next time the app opens it shows a short note, e.g. "Your game from Fri, Dec 4 ended automatically and was moved to Past Games."
 
 ### 5.2 New game setup
 - Everyone starts at 0.
@@ -286,10 +290,37 @@ From player → To player → amount in dollars. Shows the point change before s
 - **+$1** and **+$0.25** add that much on every tap. **Full balance** sets the amount to the payer's full amount owed. **Clear** sets it to $0. The amount can also be typed.
 
 ### 5.7 Past games
+Games land here when they're ended (an **End game** button, Phase 6b), replaced by a new game, or auto-ended after 24 hours with no activity (5.1).
 List of saved games by date with final totals. Opening one shows its score view **read-only** (no editing). Delete a whole past game with confirmation.
 
 ### 5.8 Bump celebration
-When the bump box is checked: a big shake/flash animation plus a loud sound clip ("Damn! You suck at this game!"). Settings has a **mute** switch. Note: iPhones in silent mode may mute web sounds.
+When the bump box is checked: a big shake/flash animation plus a spoken phrase. Settings has a **mute** switch. Note: iPhones in silent mode may mute web sounds.
+- **Sound:** for now, the phone's built-in voice (speech) says the phrase; no recorded clips.
+- **Bump phrases:** an editable list in Settings (5.12): add, edit, delete, and a ▶ button to test-play each one. Each bump says one phrase at random. Starts with one phrase: "Damn! You suck at this game!"
+- The phrase list is included in backups (5.9).
+
+### 5.9 Backup and restore
+Reached from the start screen.
+- **Export backup** saves **all** app data as one file: the current game, past games, the last players, and anything added later (roster, settings, bump phrases). The file is named like `sheepshead-backup-2026-12-04.json`. On phones it opens the **share sheet**, so it can be saved to Files or sent to yourself; where sharing a file isn't possible it downloads instead.
+- **Last backup:** shown under the button as "Last backup: today / yesterday / 3 days ago" or "Never". It counts a backup as made when the share sheet or download finished (not when cancelled).
+- **Import backup** picks a backup file and shows what's in it, e.g. "1 game in progress (Fri, Dec 4 · 7 players · hand 12), 2 past games. Backup saved Fri, Dec 4." It asks for confirmation, then **replaces** all current data with the backup. A file that isn't a backup, is damaged, or is from a newer version of the app is refused with a plain message and nothing changes.
+- **File format:** a JSON text file with `app: "sheepshead-scorer"`, a **backup version number** (starts at 1), when it was saved, and the data. Each future change to the format raises the version, and the app keeps the code to upgrade every older version, so old backups can always be imported.
+
+### 5.10 Install, offline and updates
+- **Install:** the app can be added to the home screen on iPhone (Safari → Share → Add to Home Screen) and Android (Chrome → Install app / Add to Home screen). It opens full screen, portrait, with no browser bars, named "Sheepshead Scorer" (short name "Sheepshead" under the icon), with its own icon (a sheep on a playing card) and dark colors matching the app.
+- **Offline:** once the app has been opened once with internet, it opens and works fully with no internet.
+- **Updates:** when a new version is published, the app downloads it in the background and shows a small **"New version available — tap to update"** bar. Tapping it switches to the new version right away; it never silently stays on the old one. The game in progress is kept.
+
+### 5.11 Player roster (Phase 6b)
+- A saved list of players: **name**, **nickname**, and later a **Venmo username** (section 8).
+- A new game is started by **picking players from the roster** (seat order can still be changed). People added on the spot are saved to the roster.
+- Stats (Phase 6c) follow the roster profile, so a player keeps their history across games even if seats change.
+- The roster is included in backups (5.9).
+
+### 5.12 Settings (Phase 6d)
+- Bump sound **mute** switch.
+- **Bump phrases** list (5.8).
+- Settings are included in backups (5.9).
 
 ---
 
@@ -340,8 +371,11 @@ Each phase ends with something you can try on your phone.
 | 3. Hand scoring view ✅ | Roles, P/★ buttons, result/bump/multiplier, validation, preview | You can score hands 1–6 from section 6.1 |
 | 4. Score view ✅ | Grid, markers, colors, codes, status bar, edit rows | The grid matches section 6.1 exactly |
 | 5. Money, payments, doublers, leaving ✅ | $ toggle, payments, Nobody picked (tap the multiplier), scheduled doublers, leave/rejoin | Sections 6.2 and 6.4 work |
-| 6. Saving & polish | Save/continue, past games (read-only), backup, install to home screen, offline, bump celebration | A full game night on paper + app match |
-| 7. Later | Live read-only view for friends, lifetime stats | — |
+| 6a. Install, offline, backup ✅ | Home-screen install (iPhone + Android), works offline, "New version available" message, backup export/import (5.9, 5.10) | Installed app opens with no internet; a backup exports and imports back |
+| 6b. Profiles, ending games | Player roster (5.11), End game, auto-end after 24 hours, Past Games screen (read-only) | A finished game shows in Past Games |
+| 6c. Lifetime stats | Stats across games, per roster profile | Stats match a few games added up by hand |
+| 6d. Bump celebration | Animation, spoken bump phrases, Settings with mute and phrase list (5.8, 5.12) | Checking bump says a random phrase |
+| 7. Later ideas | Live read-only view for friends, Venmo payouts, other ideas from section 8 | — |
 
 ---
 
@@ -350,6 +384,7 @@ Each phase ends with something you can try on your phone.
 - **Lifetime stats** across nights: total winnings, hands picked, pick win %, times bumped, times nobody picked, biggest night.
 - Share a screenshot / image of the final scores to the group chat.
 - Record your own voice clips for the bump sound.
+- **Venmo payouts:** each roster profile gets a Venmo username. The payment window shows a **QR code** that the payer scans with their own phone; it opens their Venmo app ready to pay the right person the right amount, using a link like `venmo.com/USERNAME?txn=pay&amount=2.00&note=Sheepshead`.
 
 ---
 
@@ -383,3 +418,9 @@ None right now.
 - Multiplier badge: x2 DOUBLER, x3 TRIPLER, x4 QUADRUPLER, then x5, x6 …
 - Score view: if 9 columns don't fit, the grid scrolls sideways with the hand number and code columns frozen.
 - Editing a hand asks for confirmation only when someone's points would change. Editing an old hand lists the players who were at the table then.
+- Phase 6 split into 6a (install, offline, backup), 6b (profiles, end game, auto-end, past games), 6c (lifetime stats), 6d (bump celebration with phrases); 7 is later ideas (v0.11).
+- Auto-end: a current game with no activity for 24 hours ends automatically, moves to Past Games, and a short note shows the next time the app opens (v0.11).
+- Bump sound: the phone's built-in voice (speech) for now. Editable "Bump phrases" list in Settings (add, edit, delete, test play); each bump says one at random. Included in backups (v0.11).
+- Player profiles: a saved roster (name, nickname, later a Venmo username). Games are started by picking from the roster; players added on the spot are saved to it. Stats follow profiles (v0.11).
+- Backup: one JSON file with all app data and a backup version number; importing replaces all current data after showing what's in the file and asking for confirmation; older backup versions are always upgraded on import (v0.11).
+- Updates: a new version shows a "New version available — tap to update" bar instead of silently staying old (v0.11).

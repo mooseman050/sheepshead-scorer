@@ -41,9 +41,16 @@ describe('start screen', () => {
 
   it('with a game in progress: Continue Game', () => {
     const game = startNewGame(SAMPLE_PLAYERS, '2026-12-04')
-    const html = text(renderToString(<StartScreen game={game} onContinue={noop} onNewGame={noop} />))
+    const html = text(renderToString(<StartScreen game={game} onContinue={noop} onNewGame={noop} onRestored={noop} />))
     expect(html).toContain('Continue Game')
     expect(html).toContain('7 players · Hand 1')
+  })
+
+  it('has Export backup (never backed up yet) and Import backup', () => {
+    const html = text(renderToString(<App />))
+    expect(html).toContain('Export backup')
+    expect(html).toContain('Last backup: Never')
+    expect(html).toContain('Import backup')
   })
 })
 

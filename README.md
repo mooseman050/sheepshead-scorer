@@ -8,7 +8,7 @@ GitHub Pages at <https://mooseman050.github.io/sheepshead-scorer/>.
 
 **Status:** Phase 5 done – money (Points / $ toggle), payments, a tappable multiplier for
 "nobody picked", scheduled doublers, and leaving/rejoining, on top of the score grid, hand scoring, setup and Players
-screens. The game is saved on the phone automatically. Past games, backup and offline come in Phase 6.
+screens. The game is saved on the phone automatically. It installs to the home screen, works offline, and has backup export/import (Phase 6a). Past games, stats and the bump celebration come next.
 
 ## Running it on your computer
 
