@@ -393,6 +393,410 @@ h2 {
   margin: 0 0 1.25rem;
 }
 
+/* ---- Bottom bar with two rows (game and hand screens) ---- */
+
+.bottom-bar.game-bottom,
+.bottom-bar.hand-bottom {
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.bottom-buttons {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.bottom-bar .bottom-reason {
+  margin: 0;
+}
+
+.bottom-reason.ready {
+  color: var(--good);
+  font-weight: 600;
+}
+
+.game-screen {
+  padding-bottom: 12rem;
+}
+
+.section-title {
+  margin: 1.5rem 0 0.5rem;
+}
+
+/* ---- Hands played (temporary list until the Phase 4 grid) ---- */
+
+.hands-played {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.hand-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.hand-number {
+  min-width: 1.6rem;
+  color: var(--muted);
+  font-weight: 700;
+  text-align: right;
+}
+
+.code {
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* ---- Hand scoring screen ---- */
+
+.hand-screen {
+  padding-bottom: 11rem;
+}
+
+.hand-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.hand-header .muted {
+  margin: 0;
+  font-weight: 600;
+}
+
+.hint {
+  font-size: 0.9rem;
+  margin-bottom: 0.75rem;
+}
+
+.hand-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.hand-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+  min-height: 4.25rem;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 14px;
+  padding: 0.35rem;
+}
+
+.hand-row.role-picker {
+  border-color: var(--accent);
+}
+
+.hand-row.role-partner {
+  border-color: var(--partner);
+}
+
+.hand-row.role-sitting {
+  background: transparent;
+  border-style: dashed;
+}
+
+.hand-row.role-sitting .hand-who {
+  opacity: 0.6;
+}
+
+/* The press-and-hold area: name, nickname, score, role. */
+.hand-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.15rem;
+  padding-left: 0.35rem;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.hand-name {
+  font-weight: 700;
+  font-size: 1.1rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.hand-sub {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.role-label {
+  font-weight: 600;
+}
+
+.role-picker .role-label {
+  color: var(--accent);
+}
+
+.role-partner .role-label {
+  color: var(--partner);
+}
+
+.hand-change {
+  min-width: 2.6rem;
+  align-self: center;
+  text-align: right;
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.hand-change.up {
+  color: var(--good);
+}
+
+.hand-change.down {
+  color: var(--danger);
+}
+
+.role-buttons {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.role-button {
+  width: 3.4rem;
+  min-height: 3.4rem;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  font-size: 1.5rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.role-button.picker[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.role-button.partner[aria-pressed='true'] {
+  background: var(--partner);
+  border-color: var(--partner);
+  color: #10202e;
+}
+
+.sits-out {
+  width: 7.15rem; /* same width as the two buttons, so columns line up */
+  align-self: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.hand-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.result-selector {
+  display: flex;
+  gap: 0.3rem;
+  padding: 0.3rem;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  touch-action: pan-y; /* sideways swipes go to us, not the page */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.result-option {
+  flex: 1;
+  min-height: 3.5rem;
+  padding: 0.3rem;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.15;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.result-option.selected {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.control-row {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.bump-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 4rem;
+  border-radius: 14px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  font-size: 1.3rem;
+  font-weight: 800;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bump-box input {
+  width: 1.9rem;
+  height: 1.9rem;
+  margin: 0;
+  accent-color: var(--danger);
+}
+
+.bump-box.checked {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+.shake {
+  animation: shake 0.5s ease-in-out;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  15% { transform: translateX(-10px) rotate(-3deg); }
+  30% { transform: translateX(9px) rotate(3deg); }
+  45% { transform: translateX(-7px) rotate(-2deg); }
+  60% { transform: translateX(5px) rotate(1deg); }
+  75% { transform: translateX(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shake {
+    animation: none;
+  }
+}
+
+.multiplier-button {
+  flex: 1;
+  min-height: 4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.multiplier-value {
+  font-size: 1.6rem;
+  font-weight: 800;
+}
+
+.multiplier-button small {
+  font-size: 0.75rem;
+}
+
+.multiplier-button.raised {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+/* ---- Press-and-hold menu (slides up from the bottom, near your thumb) ---- */
+
+.sheet-overlay {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.sheet {
+  max-width: 34rem;
+  border-radius: 18px 18px 0 0;
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+.menu-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.menu-button {
+  width: 100%;
+  min-height: 3.5rem;
+}
+
+.menu-button.current {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---- Number pad ---- */
+
+.pad-display {
+  display: block;
+  text-align: center;
+  font-size: 2.5rem;
+  font-weight: 800;
+  padding: 0.25rem;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 2px solid var(--border);
+}
+
+.pad-display.placeholder {
+  color: var(--muted);
+}
+
+.dialog .pad-problem {
+  margin: 0.4rem 0;
+  min-height: 1.4em;
+  text-align: center;
+}
+
+.pad-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.pad-key {
+  min-height: 3.75rem;
+  font-size: 1.5rem;
+}
+
 /* Very narrow phones (e.g. the first iPhone SE): slightly smaller row buttons. */
 @media (max-width: 360px) {
   .screen {
@@ -410,5 +814,18 @@ h2 {
 
   .drag-handle {
     min-width: 2rem;
+  }
+
+  .role-button {
+    width: 3rem;
+  }
+
+  .sits-out {
+    width: 6.35rem;
+  }
+
+  .hand-change {
+    min-width: 2.2rem;
+    font-size: 1.2rem;
   }
 }

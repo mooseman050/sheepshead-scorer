@@ -1,15 +1,16 @@
 // The app: which screen is showing, and the game in progress (saved after every change).
 import { useEffect, useState } from 'react'
 import './App.css'
-import { startNewGame, type Game, type Player } from './engine'
+import { currentTotals, draftNextHand, recordHand, startNewGame, type Game, type HandEntry, type Player } from './engine'
 import { todayISO } from './format'
 import { GameScreen } from './screens/GameScreen'
+import { HandScreen } from './screens/HandScreen'
 import { PlayersScreen } from './screens/PlayersScreen'
 import { SetupScreen } from './screens/SetupScreen'
 import { StartScreen } from './screens/StartScreen'
 import { loadCurrentGame, loadLastPlayers, replaceCurrentGame, saveCurrentGame } from './storage'
 
-type Screen = 'start' | 'setup' | 'game' | 'players'
+type Screen = 'start' | 'setup' | 'game' | 'players' | 'hand'
 
 function App() {
   const [game, setGame] = useState<Game | null>(() => loadCurrentGame())
@@ -20,6 +21,7 @@ function App() {
     history.replaceState({ screen: 'start' }, '')
     const onBack = (e: PopStateEvent) => {
       setScreen((e.state?.screen as Screen | undefined) ?? 'start')
+      window.scrollTo(0, 0)
     }
     window.addEventListener('popstate', onBack)
     return () => window.removeEventListener('popstate', onBack)
@@ -45,11 +47,37 @@ function App() {
     go('game', true)
   }
 
+  /** Saves a newly scored hand and goes back to the game screen. */
+  function scoreHand(hand: HandEntry) {
+    if (!game) return
+    changeGame(recordHand(game, hand))
+    setScreen('game')
+    history.back() // so the phone's Back button doesn't reopen the hand
+  }
+
   if (screen === 'setup') {
     return <SetupScreen lastPlayers={loadLastPlayers()} onStart={startGame} onCancel={() => history.back()} />
   }
   if (game && screen === 'game') {
-    return <GameScreen game={game} onPlayers={() => go('players')} onHome={() => go('start')} />
+    return (
+      <GameScreen
+        game={game}
+        onScoreHand={() => go('hand')}
+        onPlayers={() => go('players')}
+        onHome={() => go('start')}
+      />
+    )
+  }
+  if (game && screen === 'hand') {
+    return (
+      <HandScreen
+        game={game}
+        initialHand={draftNextHand(game)}
+        scoresBefore={currentTotals(game)}
+        onScore={scoreHand}
+        onCancel={() => history.back()}
+      />
+    )
   }
   if (game && screen === 'players') {
     return <PlayersScreen game={game} onChange={changeGame} onDone={() => history.back()} />

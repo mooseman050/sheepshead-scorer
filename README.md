@@ -6,8 +6,9 @@ It's a web app built with [React](https://react.dev), [TypeScript](https://www.t
 and [Vite](https://vite.dev), tested with [Vitest](https://vitest.dev), and published to
 GitHub Pages at <https://mooseman050.github.io/sheepshead-scorer/>.
 
-**Status:** Phase 2 – start screen, new game setup and the Players screen. The game is saved
-on the phone automatically. Scoring hands comes in Phase 3.
+**Status:** Phase 3 – scoring hands (roles, result, bump, multiplier, live preview), on top of
+the start screen, new game setup and Players screen. The game is saved on the phone
+automatically. The full score grid comes in Phase 4.
 
 ## Running it on your computer
 
