@@ -13,6 +13,7 @@
 //   - and, from before groups existed, any games it saved on its own
 //     ("old phone-only data"), so they can be copied into a group once.
 // Everything is saved as text (JSON) under a few fixed names ("keys").
+import type { CelebrationItem } from './celebration/items'
 import type { Game, Player, Profile } from './engine'
 import type { Scorer } from './group/scorer'
 import { isScorerRecord } from './group/scorer'
@@ -148,6 +149,8 @@ export interface AllData {
   pastGames: Game[]
   /** The group's player profiles (backup version 2 and later; missing = none). */
   roster?: Profile[]
+  /** The bump celebration phrases and clips (backup version 3 and later; missing = none). */
+  celebrations?: CelebrationItem[]
 }
 
 // ---- Old phone-only data (from before groups) ----

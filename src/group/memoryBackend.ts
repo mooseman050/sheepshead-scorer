@@ -11,6 +11,7 @@
 //   Back online, the queue is sent in order, each change checked by the rules
 //   against what the database has by then, and the phone gets the database's copy.
 // - Taking over is a transaction: it fails when offline.
+import { checkItem, type CelebrationItem } from '../celebration/items'
 import type { Game, Profile } from '../engine'
 import { refused, scorerChanged, stateWriteAllowed, unavailable, type Scorer } from './scorer'
 import type {
@@ -37,6 +38,7 @@ interface StoredGroup {
   presence: Presence | null
   past: Map<string, StoredPast>
   roster: Map<string, Profile>
+  celebrations: Map<string, CelebrationItem>
 }
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -46,6 +48,7 @@ const copyGroup = (g: StoredGroup): StoredGroup => ({
   presence: copy(g.presence),
   past: new Map([...g.past].map(([k, v]) => [k, copy(v)])),
   roster: new Map([...g.roster].map(([k, v]) => [k, copy(v)])),
+  celebrations: new Map([...g.celebrations].map(([k, v]) => [k, copy(v)])),
 })
 
 /** One change to a group. `check` = apply the rules (the database does; a phone's own offline copy doesn't). */
@@ -118,6 +121,7 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
       w.state(copy(g.state), sync, sync === 'synced')
       w.presence?.(copy(g.presence))
       w.roster?.([...g.roster.values()].map(copy), sync === 'synced')
+      w.celebrations?.([...g.celebrations.values()].map(copy), sync === 'synced')
     }
   }
 
@@ -222,6 +226,7 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
         presence: null,
         past: new Map(),
         roster: new Map(),
+        celebrations: new Map(),
       })
     },
 
@@ -300,6 +305,16 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
       return write(id, (g) => void g.roster.delete(profileId))
     },
 
+    saveCelebration(id, item) {
+      // The same limits as the security rules.
+      if (checkItem(item)) return Promise.reject(refused())
+      return write(id, (g) => void g.celebrations.set(item.id, copy(item)))
+    },
+
+    deleteCelebration(id, itemId) {
+      return write(id, (g) => void g.celebrations.delete(itemId))
+    },
+
     renameGroup(id, name) {
       return write(id, (g) => {
         g.info = { ...g.info, name }
@@ -324,6 +339,7 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
         }
         for (const p of plan.addPast) putPast(g, p, 'imported')
         for (const profile of plan.addProfiles ?? []) g.roster.set(profile.id, copy(profile))
+        for (const item of plan.addCelebrations ?? []) g.celebrations.set(item.id, copy(item))
       })
     },
   }

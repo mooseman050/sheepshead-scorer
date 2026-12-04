@@ -2,7 +2,7 @@
 // The game itself is the group's (it comes in as `state` and changes go out
 // through `actions`), so every phone in the group sees the same game.
 // Only the scorer's phone can change it; every other phone is view-only (SPEC 5.14).
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import {
   currentTotals,
@@ -21,6 +21,11 @@ import {
   type Player,
   type Profile,
 } from './engine'
+import { BumpCelebration } from './components/BumpCelebration'
+import { canCelebrate, pickCelebration, type CelebrationItem } from './celebration/items'
+import { playItem } from './celebration/player'
+import { loadSoundSettings, saveSoundSettings, type SoundSettings } from './celebration/soundSettings'
+import { SettingsScreen } from './screens/SettingsScreen'
 import { LostChangesDialog, NoticeDialog, ScorerPickerDialog } from './components/ScorerDialogs'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { todayISO, type ScoreUnit } from './format'
@@ -63,6 +68,7 @@ type Screen =
   | 'past'
   | 'pastGame'
   | 'final'
+  | 'settings'
 
 /** Screens that only open from a button or a row, never from Back/Forward. */
 const FORMS: Screen[] = ['hand', 'payment', 'final']
@@ -97,6 +103,9 @@ export interface GroupActions {
   /** Throws the game in progress away without saving it. */
   discardGame: () => void
   rename: (name: string) => void
+  /** Adds or changes a bump celebration phrase or clip (any phone). */
+  saveCelebration: (item: CelebrationItem) => void
+  deleteCelebration: (itemId: string) => void
   loadData: () => Promise<AllData>
   planImport: (data: AllData) => Promise<ImportPlan>
   applyImport: (plan: ImportPlan) => void
@@ -123,6 +132,8 @@ interface Props {
   scorerProfileId?: string | null
   /** Short messages to show, oldest first (e.g. a game was ended automatically). */
   notes?: Note[]
+  /** The group's bump celebration list, or null while loading (SPEC 5.8). */
+  celebrations?: CelebrationItem[] | null
 }
 
 /** How often the "is the scorer online?" check is refreshed on screen. */
@@ -135,6 +146,7 @@ function App(props: Props) {
   const { group, state, sync, actions, onLeaveGroup } = props
   const { myId = null, scorerName = null, lost = null, presence = null } = props
   const { roster = [], scorerProfileId = null, notes = [] } = props
+  const celebrations = props.celebrations ?? null
   // Every name and nickname comes from the player's profile, so renames show everywhere (SPEC 5.11).
   const game = state?.game ? withProfiles(state.game, roster) : null
   const scorer = state?.scorer ?? null
@@ -176,6 +188,39 @@ function App(props: Props) {
    */
   const [takeOverStep, setTakeOverStep] = useState<'confirm' | 'warn' | 'confirm-offline' | null>(null)
   const [takingOver, setTakingOver] = useState(false)
+  /** This phone's celebration volume settings (SPEC 5.8). */
+  const [sound, setSound] = useState<SoundSettings>(() => loadSoundSettings())
+  /** The flash on screen right now, or null. */
+  const [celebration, setCelebration] = useState<{ key: number; caption: string } | null>(null)
+  const lastCelebrated = useRef<number | null>(null)
+  const lastItemId = useRef<string | null>(null)
+  const endCelebration = useCallback(() => setCelebration(null), [])
+
+  function changeSound(next: SoundSettings) {
+    setSound(next)
+    saveSoundSettings(next)
+  }
+
+  /**
+   * Bump was checked on the hand screen (only the scorer's phone gets there):
+   * flash, shake, and a random phrase or clip. Not again within 5 seconds (SPEC 5.8).
+   */
+  function celebrate(hand: HandEntry) {
+    const now = Date.now()
+    if (!canCelebrate(lastCelebrated.current, now)) return
+    lastCelebrated.current = now
+    const nameOf = (role: string) => {
+      const id = Object.keys(hand.roles).find((p) => hand.roles[p] === role)
+      return id ? (game?.players.find((p) => p.id === id)?.name ?? null) : null
+    }
+    const picker = nameOf('picker') ?? 'Picker'
+    const partner = nameOf('partner')
+    const item = pickCelebration(celebrations ?? [], { hasPartner: partner !== null, lastId: lastItemId.current })
+    lastItemId.current = item?.id ?? null
+    const caption = item ? playItem(item, { picker, partner }, sound) : `Damn ${picker}!`
+    setCelebration({ key: now, caption })
+  }
+
   /** A short message, e.g. "Nacho took over scoring." */
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null)
 
@@ -406,6 +451,7 @@ function App(props: Props) {
           }}
         />
       )}
+      {celebration && <BumpCelebration key={celebration.key} caption={celebration.caption} onDone={endCelebration} />}
       {notice && <NoticeDialog title={notice.title} message={notice.message} onOk={() => setNotice(null)} />}
       {lost && !notice && <LostChangesDialog lost={lost} onOk={actions.dismissLost} />}
       {!notice && !lost && notes.length > 0 && (
@@ -432,6 +478,20 @@ function App(props: Props) {
           onCreateProfile={actions.saveProfile}
           onStart={startGame}
           onCancel={() => history.back()}
+        />
+      )
+    }
+    if (shown === 'settings') {
+      const names = roster.filter((p) => !p.archived).map((p) => p.name)
+      return (
+        <SettingsScreen
+          items={celebrations}
+          onSave={actions.saveCelebration}
+          onDelete={actions.deleteCelebration}
+          sound={sound}
+          onSound={changeSound}
+          sampleNames={{ picker: scorerName ?? names[0] ?? 'Picker', partner: names.find((n) => n !== scorerName) ?? 'Partner' }}
+          onDone={() => history.back()}
         />
       )
     }
@@ -532,6 +592,7 @@ function App(props: Props) {
           scoresBefore={scoresBefore}
           onScore={scoreHand}
           onCancel={() => history.back()}
+          onBump={celebrate}
         />
       )
     }
@@ -544,6 +605,7 @@ function App(props: Props) {
           scoresBefore={currentTotals(game)}
           onScore={scoreHand}
           onCancel={() => history.back()}
+          onBump={celebrate}
         />
       )
     }
@@ -588,6 +650,7 @@ function App(props: Props) {
         onEndGame={endGame}
         onPastGames={() => go('past')}
         onRoster={() => go('roster')}
+        onSettings={() => go('settings')}
         onGroupSettings={() => go('group')}
         loadData={actions.loadData}
         planImport={actions.planImport}

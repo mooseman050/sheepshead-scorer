@@ -12,6 +12,10 @@
 //   groups/{groupId}/pastGames/{id}      game, savedAt, source (ended, auto-ended,
 //                                        replaced, imported, started-offline)
 //   groups/{groupId}/roster/{profileId}  name, nickname, venmo, archived, updatedAt
+//   groups/{groupId}/celebrations/{id}   the bump celebration list (SPEC 5.8):
+//                                        kind 'phrase' (text) or 'clip' (name,
+//                                        audio as base64 text, durationMs),
+//                                        createdAt, updatedAt
 // Who may read and write what is set by the security rules in firestore.rules.
 //
 // Offline: Firestore keeps a copy of everything on the phone (in IndexedDB,
@@ -45,6 +49,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore'
+import { cleanItem, isCelebrationItem, type CelebrationItem } from '../celebration/items'
 import type { Profile } from '../engine'
 import { isGame, isPlayerList, isProfile } from '../storage'
 import { isScorerRecord, scorerChanged } from './scorer'
@@ -159,6 +164,12 @@ export function createFirebaseBackend(): GroupBackend {
   const presenceRef = (id: string) => doc(firebase().db, 'groups', id, 'presence', 'scorer')
   const rosterRef = (id: string) => collection(firebase().db, 'groups', id, 'roster')
   const profileRef = (id: string, profileId: string) => doc(firebase().db, 'groups', id, 'roster', profileId)
+  const celebrationsRef = (id: string) => collection(firebase().db, 'groups', id, 'celebrations')
+  const celebrationRef = (id: string, itemId: string) => doc(firebase().db, 'groups', id, 'celebrations', itemId)
+  const celebrationDoc = (item: CelebrationItem) => {
+    const { id: _id, ...fields } = cleanItem(item)
+    return { ...fields, updatedAt: serverTimestamp() }
+  }
   const pastDoc = (past: PastGame, source?: PastSource) => ({
     game: past.game,
     savedAt: serverTimestamp(),
@@ -221,6 +232,24 @@ export function createFirebaseBackend(): GroupBackend {
                     if (isProfile(p)) profiles.push({ id: p.id, name: p.name, nickname: p.nickname, venmo: p.venmo, archived: p.archived })
                   })
                   roster(profiles, !snap.metadata.fromCache)
+                },
+                watcher.error,
+              ),
+            )
+          }
+          if (watcher.celebrations) {
+            const celebrations = watcher.celebrations
+            stops.push(
+              onSnapshot(
+                celebrationsRef(id),
+                options,
+                (snap) => {
+                  const items: CelebrationItem[] = []
+                  snap.forEach((d) => {
+                    const item = { id: d.id, ...d.data() }
+                    if (isCelebrationItem(item)) items.push(cleanItem(item))
+                  })
+                  celebrations(items, !snap.metadata.fromCache)
                 },
                 watcher.error,
               ),
@@ -312,6 +341,14 @@ export function createFirebaseBackend(): GroupBackend {
       return deleteDoc(profileRef(id, profileId))
     },
 
+    saveCelebration(id, item) {
+      return setDoc(celebrationRef(id, item.id), celebrationDoc(item))
+    },
+
+    deleteCelebration(id, itemId) {
+      return deleteDoc(celebrationRef(id, itemId))
+    },
+
     renameGroup(id, name) {
       return updateDoc(groupRef(id), { name })
     },
@@ -337,6 +374,9 @@ export function createFirebaseBackend(): GroupBackend {
       for (const profile of plan.addProfiles ?? []) {
         const { name, nickname, venmo, archived } = profile
         batch.set(profileRef(id, profile.id), { name, nickname, venmo, archived, updatedAt: serverTimestamp() })
+      }
+      for (const item of plan.addCelebrations ?? []) {
+        batch.set(celebrationRef(id, item.id), celebrationDoc(item))
       }
       if (plan.setGame) {
         batch.set(stateRef(id), {

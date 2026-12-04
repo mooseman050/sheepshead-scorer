@@ -15,10 +15,12 @@ one-time setup in the Firebase console, and what the security rules do.
 
 ## Publish the security rules (do this once, and again whenever `firestore.rules` changes)
 
-> **Changed again in Phase 6c (player profiles, ending games).** Publish the new rules
-> right after the update is live. Until you do, the old rules refuse the new **Roster**
-> (so no player can be added or picked, and no game can be started), and auto-ending a
-> stale game from another phone is refused.
+> **Changed again in Phase 6d-1 (bump celebration).** Publish the new rules right after
+> the update is live. Until you do, the old rules refuse the **bump celebration list**:
+> the starting phrases never appear, and nothing can be added, recorded or deleted in
+> Settings → Bump celebration (checking Bump still flashes, but says nothing).
+>
+> (Phase 6c changed them too, for the roster and ending games.)
 
 Until you do this, the database refuses everything ("production mode"), and the
 app shows: *"The group database refused this phone…"*.
@@ -51,6 +53,11 @@ app shows: *"The group database refused this phone…"*.
   profiles. Each one may only hold a name (1–24 characters), a nickname (1–4), a Venmo
   username (up to 30), archived yes/no, and the time it was saved, which must be the
   database's own clock. (The app only offers Delete for someone who never played.)
+- **The bump celebration list** (SPEC 5.8): any phone in the group can add, edit and
+  delete phrases and clips. A phrase may only hold its text (1–200 characters); a clip
+  only a name (1–40 characters), its sound stored as text (at most 160,000 characters,
+  about 10 seconds) and its length (at most 10.5 seconds). Both also keep when they were
+  added and when they were saved (the database's own clock).
 - **Nothing can be overwritten.** The game in progress has a **version number**.
   Every change must say "I'm the next version" (one more than what the database has
   *right now*). If anything changed in between, the change is refused. So a phone

@@ -27,6 +27,8 @@ interface Props {
   onEndGame?: () => void
   onPastGames?: () => void
   onRoster?: () => void
+  /** Settings (the bump celebration). */
+  onSettings?: () => void
   onGroupSettings: () => void
   loadData: () => Promise<AllData>
   planImport: (data: AllData) => Promise<ImportPlan>
@@ -35,7 +37,7 @@ interface Props {
 
 export function StartScreen(props: Props) {
   const { group, loaded, sync, game, onContinue, onNewGame, onDiscard, onGroupSettings } = props
-  const { onEndGame = () => {}, onPastGames = () => {}, onRoster = () => {} } = props
+  const { onEndGame = () => {}, onPastGames = () => {}, onRoster = () => {}, onSettings = () => {} } = props
   const scorer = props.scorer ?? null
   const scoring = props.scoring ?? false
   const viewing = !!game && !scoring
@@ -92,6 +94,10 @@ export function StartScreen(props: Props) {
               Roster
             </button>
           </div>
+          <button type="button" className="button big" onClick={onSettings}>
+            Settings
+            <small>Bump celebration: phrases, clips, volume</small>
+          </button>
           {game && scoring && (
             <button type="button" className="button link discard-button" onClick={() => setConfirming('discard')}>
               Discard game
