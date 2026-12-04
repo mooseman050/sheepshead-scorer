@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.6 · Dec 4, 2026
-**Status:** Phases 0–2 done. Building Phase 3 (hand scoring view). This file is the source of truth for the app.
+**Version:** 0.7 · Dec 4, 2026
+**Status:** Phases 0–3 done. Building Phase 4 (score view and editing hands). This file is the source of truth for the app.
+
+**Changes in v0.7:** payment rows show who paid whom and how much (e.g. `BP → CO $2.00`); score view details (sideways scrolling with frozen left columns when it doesn't fit, tap a nickname for the full name); editing details (only asks when points change, who is listed when editing an old hand).
 
 **Changes in v0.6:** nicknames are 1 to 4 letters or numbers; hand scoring view details (Make dealer recalculates sitters, score preview shows once the hand can be scored).
 
@@ -178,8 +180,10 @@ At any time, record "**A pays B $X**":
 A grid:
 - **Header row:** player **nicknames**, one column per seat, seat 1 on the left. Stays visible while scrolling. Tapping a nickname shows the full name.
 - **Left columns:** hand number, then a **code column**.
-- **One row per entry** (hand or payment), newest at the bottom. Opens scrolled to the bottom; scroll up for history.
+- **One row per entry** (hand or payment), newest at the bottom. Opens scrolled to the bottom; scroll up for history. Leave/rejoin markers don't get a row.
 - Each cell shows that player's **running total after that entry**.
+- **Payment rows** show `$` in the code column and a short line saying who paid whom and how much, e.g. `BP → CO $2.00`, so nobody wonders later what the row was.
+- Must fit **9 players with 4-character nicknames** on a narrow phone (360 pixels wide). When the columns don't fit, the grid scrolls sideways with the hand number and code columns frozen on the left.
 
 **Status bar** (always visible above the buttons), for example:
 `Hand 8 · Dealer: Nicki · x3 TRIPLER · Doublers left: 2`
@@ -191,7 +195,7 @@ When the next hand is x2 or more, the multiplier is shown in a bold, colored bad
 | superscript `d` | Dealer |
 | superscript `P` | Picker |
 | superscript `*` | Partner |
-| gray cell | Sitting out (or has left the game) |
+| gray cell | Sitting out (or had left the game at that row) |
 | green cell | Gained points this hand |
 | red cell | Lost points this hand |
 
@@ -213,7 +217,8 @@ Codes combine, e.g. `x2 B NS`.
 - **Doublers**: "Add doublers" with quick buttons (**+1**, **+5**, **+1 round** = one per active player) and a number pad to set or clear the count.
 - **Points / $** toggle, **Payment**, **Players**, **Menu** (end game, backup, settings)
 
-**Editing:** tap any hand row → opens that hand in the hand scoring view (5.4), filled in. **Cancel** leaves it unchanged. If **Score** would change any scores, ask "Are you sure you want to change hand #N? Scores after it will be recalculated." There is no delete for hands. Tapping a payment row opens the payment form to edit it or remove it.
+**Editing:** tap any hand row → opens that hand in the hand scoring view (5.4), filled in exactly as it was entered, with each player's score before that hand. **Cancel** leaves it unchanged. If **Score** would change anyone's points, ask "Are you sure you want to change hand #N? Scores after it will be recalculated." (If no points change, e.g. only the dealer was fixed, it saves without asking.) Every later row updates. Hands keep their numbers and their recorded dealers. There is no delete for hands. After saving, the score view scrolls to the changed row. Tapping a payment row opens the payment form to edit it or remove it *(Phase 5)*.
+- Editing an old hand lists the players who were at the table for that hand: someone who left later is shown, someone added later isn't. **Make dealer** while editing uses today's seat order.
 
 ### 5.4 Hand scoring view (portrait)
 Players listed in seat order, each showing full name, `D` badge if dealing, **score before this hand**, and their role. Players who have left are hidden or collapsed.
@@ -312,7 +317,7 @@ Each phase ends with something you can try on your phone.
 | 0. Setup ✅ | GitHub account, project created, empty app live on GitHub Pages | You open the link on your phone and see "Hello Sheepshead" |
 | 1. Scoring engine ✅ | The math in section 3 + automated tests from section 6 | All tests pass |
 | 2. New game & players ✅ | Start screen, setup with nicknames, add/reorder players | You can set up a 7-player game |
-| 3. Hand scoring view | Roles, P/★ buttons, result/bump/multiplier, validation, preview | You can score hands 1–6 from section 6.1 |
+| 3. Hand scoring view ✅ | Roles, P/★ buttons, result/bump/multiplier, validation, preview | You can score hands 1–6 from section 6.1 |
 | 4. Score view | Grid, markers, colors, codes, status bar, edit rows | The grid matches section 6.1 exactly |
 | 5. Money, payments, doublers, leaving | $ toggle, payments, Nobody picked + undo, scheduled doublers, leave/rejoin | Sections 6.2 and 6.3 work |
 | 6. Saving & polish | Save/continue, past games (read-only), backup, install to home screen, offline, bump celebration | A full game night on paper + app match |
@@ -346,3 +351,6 @@ None right now.
 - Nicknames: 1 to 4 letters or numbers, capitals, unique in the game; default = first two letters of the name (changed in v0.6 from exactly 2 letters). Names: up to 24 characters. At most 9 players at any time.
 - Hand scoring view: "Make dealer" recalculates the default sitters for the new dealer, keeping the Picker and Partner if they still play. The score preview shows once the hand can be scored.
 - Starting a new game never deletes a game with scored hands; it's kept for Past Games.
+- Payment rows in the score view show who paid whom and how much, e.g. `BP → CO $2.00`.
+- Score view: if 9 columns don't fit, the grid scrolls sideways with the hand number and code columns frozen.
+- Editing a hand asks for confirmation only when someone's points would change. Editing an old hand lists the players who were at the table then.
