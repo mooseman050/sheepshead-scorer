@@ -1,8 +1,11 @@
 // Score view (SPEC 5.3): the running-score grid, the status bar and the main buttons.
 // Every number comes from the engine (`scoreGrid`, `statusBar`); nothing is worked out here.
+// On a phone that isn't scoring it's view-only (SPEC 5.14): a "Viewing" banner,
+// nothing that changes the game, and tapping a hand shows its details.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DoublersDialog } from '../components/DoublersDialog'
 import { NumberPad } from '../components/NumberPad'
+import { ViewingBanner } from '../components/ScorerDialogs'
 import {
   addOneToNextMultiplier,
   canScoreNewHand,
@@ -10,6 +13,7 @@ import {
   currentDealer,
   currentMultiplier,
   dealerChoices,
+  handDetails,
   scoreGrid,
   setNextDealer,
   setNextMultiplier,
@@ -17,9 +21,11 @@ import {
   upcomingDoublerRows,
   type Game,
   type GridCell,
+  type HandEntry,
   type Player,
 } from '../engine'
-import { formatScore, type ScoreUnit } from '../format'
+import { formatScore, formatScoreChange, type ScoreUnit } from '../format'
+import type { Scorer } from '../group/scorer'
 import { useLongPress } from '../hooks/useLongPress'
 
 interface Props {
@@ -38,6 +44,8 @@ interface Props {
   onHome: () => void
   /** A row to highlight (the hand just edited). The view still opens at the last scored row. */
   focusIndex?: number | null
+  /** Set on a phone that isn't scoring: the screen is view-only (SPEC 5.14). */
+  viewing?: { scorer: Scorer | null; onTakeOver: () => void } | null
 }
 
 /** How long the full name stays up after tapping a nickname, in milliseconds. */
@@ -54,7 +62,9 @@ export function GameScreen({
   onPlayers,
   onHome,
   focusIndex = null,
+  viewing = null,
 }: Props) {
+  const readOnly = viewing !== null
   const bar = statusBar(game)
   const rows = scoreGrid(game)
   const canScore = canScoreNewHand(game)
@@ -63,6 +73,8 @@ export function GameScreen({
   const [doublersOpen, setDoublersOpen] = useState(false)
   const [padOpen, setPadOpen] = useState(false)
   const [dealerOpen, setDealerOpen] = useState(false)
+  /** A hand whose details are showing (view-only phones). */
+  const [detailsOf, setDetailsOf] = useState<HandEntry | null>(null)
   const upcoming = upcomingDoublerRows(game)
   const columns = game.players.length + 2
   const lastIndex = rows.length > 0 ? rows[rows.length - 1].index : null
@@ -132,7 +144,8 @@ export function GameScreen({
   }, [nameShown])
 
   return (
-    <main className="score-screen">
+    <main className={`score-screen${readOnly ? ' viewing' : ''}`}>
+      {viewing && <ViewingBanner scorer={viewing.scorer} onTakeOver={viewing.onTakeOver} />}
       <div className="grid-scroll" ref={scroller}>
         <table className={`score-grid${unit === 'money' ? ' money' : ''}`}>
           <thead>
@@ -174,7 +187,7 @@ export function GameScreen({
               }
               const cells = game.players.map((p) => <Cell key={p.id} cell={row.cells[p.id]} unit={unit} />)
               if (row.kind === 'payment') {
-                const edit = () => onPayment(row.index)
+                const edit = readOnly ? undefined : () => onPayment(row.index)
                 return [
                   <tr
                     key={`${row.index}-note`}
@@ -191,7 +204,7 @@ export function GameScreen({
                     className={`grid-payment${focused}`}
                     data-last={row.index === lastIndex ? '' : undefined}
                     onClick={edit}
-                    aria-label={`Payment ${row.note}. Tap to edit or remove.`}
+                    aria-label={readOnly ? `Payment ${row.note}` : `Payment ${row.note}. Tap to edit or remove.`}
                   >
                     <th scope="row" className="col-num" />
                     <td className="col-code">{row.code}</td>
@@ -205,8 +218,12 @@ export function GameScreen({
                   className={`grid-hand${focused}`}
                   data-index={row.index}
                   data-last={row.index === lastIndex ? '' : undefined}
-                  onClick={() => onEditHand(row.index)}
-                  aria-label={`Hand ${row.handNumber}. Tap to edit.`}
+                  onClick={() => {
+                    const entry = game.entries[row.index]
+                    if (!readOnly) onEditHand(row.index)
+                    else if (entry?.kind === 'hand') setDetailsOf(entry)
+                  }}
+                  aria-label={`Hand ${row.handNumber}. Tap to ${readOnly ? 'see its details' : 'edit'}.`}
                 >
                   <th scope="row" className="col-num">
                     {row.handNumber}
@@ -229,7 +246,11 @@ export function GameScreen({
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <p className="muted grid-empty">No hands yet. Tap “Score next hand” to start.</p>}
+        {rows.length === 0 && (
+          <p className="muted grid-empty">
+            {readOnly ? 'No hands yet.' : 'No hands yet. Tap “Score next hand” to start.'}
+          </p>
+        )}
       </div>
 
       {nameShown && (
@@ -243,45 +264,64 @@ export function GameScreen({
         <div className="status-row" role="status">
           <div className="status-bar">
             <span className="status-part">{bar.hand} ·</span>{' '}
-            <button
-              type="button"
-              className="dealer-tap"
-              aria-label={`${bar.dealer}. Tap to choose who deals next.`}
-              onClick={() => setDealerOpen(true)}
-            >
+            {readOnly ? (
               <span className="status-part">{bar.dealer}</span>
-              <span className="dealer-caret" aria-hidden="true">
-                ▾
-              </span>
-            </button>
+            ) : (
+              <button
+                type="button"
+                className="dealer-tap"
+                aria-label={`${bar.dealer}. Tap to choose who deals next.`}
+                onClick={() => setDealerOpen(true)}
+              >
+                <span className="status-part">{bar.dealer}</span>
+                <span className="dealer-caret" aria-hidden="true">
+                  ▾
+                </span>
+              </button>
+            )}
           </div>
           <button type="button" className="button home-button" onClick={onHome}>
             Home
           </button>
         </div>
         <div className="multiplier-row">
-          <button
-            type="button"
-            className={`multiplier-tap${bar.raised ? ' multiplier-badge' : ''}`}
-            aria-label={`Multiplier ${bar.multiplier}. Tap to add one, press and hold to type a number.`}
-            {...multiplierPress}
-          >
-            {bar.multiplier}
-          </button>
+          {readOnly ? (
+            <span
+              className={`multiplier-tap multiplier-shown${bar.raised ? ' multiplier-badge' : ''}`}
+              aria-label={`Multiplier ${bar.multiplier}`}
+            >
+              {bar.multiplier}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className={`multiplier-tap${bar.raised ? ' multiplier-badge' : ''}`}
+              aria-label={`Multiplier ${bar.multiplier}. Tap to add one, press and hold to type a number.`}
+              {...multiplierPress}
+            >
+              {bar.multiplier}
+            </button>
+          )}
           {bar.doublers && <span className="status-part doublers-left">{bar.doublers}</span>}
-          <span className="multiplier-hint">tap +1 · hold to type</span>
+          {!readOnly && <span className="multiplier-hint">tap +1 · hold to type</span>}
         </div>
-        {!canScore.ok && <p className="bottom-reason problem">{canScore.reason}</p>}
-        <button type="button" className="button primary big" disabled={!canScore.ok} onClick={onScoreHand}>
-          Score next hand
-        </button>
+        {!readOnly && !canScore.ok && <p className="bottom-reason problem">{canScore.reason}</p>}
+        {!readOnly && (
+          <button type="button" className="button primary big" disabled={!canScore.ok} onClick={onScoreHand}>
+            Score next hand
+          </button>
+        )}
         <div className="score-buttons">
-          <button type="button" className="button" onClick={() => setDoublersOpen(true)}>
-            Add doublers
-          </button>
-          <button type="button" className="button" onClick={() => onPayment(null)}>
-            Payment
-          </button>
+          {!readOnly && (
+            <button type="button" className="button" onClick={() => setDoublersOpen(true)}>
+              Add doublers
+            </button>
+          )}
+          {!readOnly && (
+            <button type="button" className="button" onClick={() => onPayment(null)}>
+              Payment
+            </button>
+          )}
           <button
             type="button"
             className="button unit-toggle"
@@ -292,13 +332,19 @@ export function GameScreen({
             {' / '}
             <span className={unit === 'money' ? 'on' : ''}>$</span>
           </button>
-          <button type="button" className="button" onClick={onPlayers}>
-            Players
-          </button>
+          {!readOnly && (
+            <button type="button" className="button" onClick={onPlayers}>
+              Players
+            </button>
+          )}
         </div>
       </footer>
 
-      {padOpen && (
+      {readOnly && detailsOf && (
+        <HandDetailsDialog hand={detailsOf} players={game.players} unit={unit} onClose={() => setDetailsOf(null)} />
+      )}
+
+      {!readOnly && padOpen && (
         <NumberPad
           title="Multiplier"
           prefix="x"
@@ -312,7 +358,7 @@ export function GameScreen({
         />
       )}
 
-      {dealerOpen && (
+      {!readOnly && dealerOpen && (
         <DealerPicker
           players={dealerChoices(game)}
           current={currentDealer(game)}
@@ -324,7 +370,7 @@ export function GameScreen({
         />
       )}
 
-      {doublersOpen && (
+      {!readOnly && doublersOpen && (
         <DoublersDialog game={game} onChange={onChange} onClose={() => setDoublersOpen(false)} />
       )}
     </main>
@@ -339,6 +385,54 @@ function Cell({ cell, unit }: { cell: GridCell; unit: ScoreUnit }) {
       {formatScore(cell.total, unit)}
       {marks && <sup>{marks}</sup>}
     </td>
+  )
+}
+
+/** A scored hand's details, read-only (tap a hand row on a phone that isn't scoring). */
+function HandDetailsDialog({
+  hand,
+  players,
+  unit,
+  onClose,
+}: {
+  hand: HandEntry
+  players: Player[]
+  unit: ScoreUnit
+  onClose: () => void
+}) {
+  const details = handDetails(hand, players)
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div
+        className="dialog hand-details"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="hand-details-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="hand-details-title">{details.title}</h2>
+        <ul className="details-lines">
+          {details.lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <table className="details-changes">
+          <tbody>
+            {details.changes.map(({ player, change }) => (
+              <tr key={player.id}>
+                <th scope="row">{player.name}</th>
+                <td className={change > 0 ? 'up' : change < 0 ? 'down' : ''}>{formatScoreChange(change, unit)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="form-buttons">
+          <button type="button" className="button primary grow" onClick={onClose} autoFocus>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 

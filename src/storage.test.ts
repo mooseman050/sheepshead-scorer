@@ -12,6 +12,12 @@ import {
   markLegacyHandled,
   saveLastBackupTime,
   saveMembership,
+  loadScorerName,
+  saveScorerName,
+  loadOutbox,
+  saveOutbox,
+  loadLostChanges,
+  saveLostChanges,
 } from './storage'
 
 /** A pretend browser storage that lives in memory. */
@@ -95,5 +101,33 @@ describe('last backup', () => {
     saveLastBackupTime('AAA', '2026-12-04T21:30:00.000Z', store)
     expect(loadLastBackupTime('AAA', store)).toBe('2026-12-04T21:30:00.000Z')
     expect(loadLastBackupTime('BBB', store)).toBeNull()
+  })
+})
+
+describe('scorer role on this phone (SPEC 5.14)', () => {
+  it('remembers the scorer name', () => {
+    const store = memoryStore()
+    expect(loadScorerName(store)).toBeNull()
+    saveScorerName('Mike', store)
+    expect(loadScorerName(store)).toBe('Mike')
+  })
+
+  it('keeps unconfirmed changes per group until cleared', () => {
+    const store = memoryStore()
+    const outbox = { base: null, mine: buildSampleGame() }
+    saveOutbox('G1', outbox, store)
+    expect(loadOutbox('G1', store)).toEqual(outbox)
+    expect(loadOutbox('G2', store)).toBeNull()
+    saveOutbox('G1', null, store)
+    expect(loadOutbox('G1', store)).toBeNull()
+  })
+
+  it('keeps the list of changes that didn’t save until it’s read', () => {
+    const store = memoryStore()
+    const lost = { takenBy: 'Nacho', items: ['Payment: Big P paid Commy $2.00'] }
+    saveLostChanges('G1', lost, store)
+    expect(loadLostChanges('G1', store)).toEqual(lost)
+    saveLostChanges('G1', null, store)
+    expect(loadLostChanges('G1', store)).toBeNull()
   })
 })

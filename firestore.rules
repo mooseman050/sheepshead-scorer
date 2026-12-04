@@ -23,6 +23,39 @@ service cloud.firestore {
       return name is string && name.size() > 0 && name.size() <= 40;
     }
 
+    // ---- The scorer (SPEC 5.14) ----
+
+    // Only these fields in the game-in-progress record.
+    function stateShape() {
+      return request.resource.data.keys().hasOnly(['game', 'lastPlayers', 'scorer', 'updatedAt']);
+    }
+
+    function oldGame() {
+      return resource.data.get('game', null);
+    }
+
+    function newGame() {
+      return request.resource.data.get('game', null);
+    }
+
+    // This phone is the scorer now.
+    function iAmScorer() {
+      return resource.data.get('scorer', null) != null
+        && resource.data.scorer.uid == request.auth.uid;
+    }
+
+    // After this change, this phone is the scorer, with a proper scorer record:
+    // its own ID, a name of 1-24 characters, and two times.
+    function iAmNewScorer() {
+      let s = request.resource.data.get('scorer', null);
+      return s != null
+        && s.keys().hasOnly(['uid', 'name', 'since', 'lastActive'])
+        && s.uid == request.auth.uid
+        && s.name is string && s.name.size() > 0 && s.name.size() <= 24
+        && s.since is number
+        && s.lastActive is number;
+    }
+
     match /groups/{groupId} {
       // Open one group by its exact code. Listing or searching groups: never.
       allow get: if signedIn();
@@ -41,12 +74,30 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // The game in progress and the last players.
+      // The game in progress, who's scoring it, and the last players (SPEC 5.14).
+      // Only the scorer's phone can change the game. Any phone in the group can
+      // take over scoring, which changes only the scorer, to itself.
       match /state/{docId} {
         allow read: if signedIn() && groupExists(groupId);
-        allow create, update: if signedIn() && groupExists(groupId)
+
+        allow create: if signedIn() && groupExists(groupId)
           && docId == 'current'
-          && request.resource.data.keys().hasOnly(['game', 'lastPlayers', 'updatedAt']);
+          && stateShape()
+          && (newGame() == null || iAmNewScorer());
+
+        allow update: if signedIn() && groupExists(groupId)
+          && docId == 'current'
+          && stateShape()
+          && (
+            // 1. Take over scoring: only the scorer changes, and it becomes this phone.
+            (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scorer', 'updatedAt'])
+              && iAmNewScorer())
+            // 2. The scorer's phone changes the game (and stays the scorer).
+            || (iAmScorer() && iAmNewScorer())
+            // 3. No game in progress: any phone can start one, and becomes its scorer.
+            || (oldGame() == null && (newGame() == null || iAmNewScorer()))
+          );
+
         allow delete: if false;
       }
 

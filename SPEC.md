@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.12 · Dec 4, 2026
-**Status:** Phases 0–5 and 6a done (v0.9 and v0.10 = changes after testing Phase 5). 6b-1 (shared database) built in v0.12. Next: 6b-2. This file is the source of truth for the app.
+**Version:** 0.13 · Dec 4, 2026
+**Status:** Phases 0–5, 6a and 6b-1 done (v0.9 and v0.10 = changes after testing Phase 5). 6b-2 (scorer role) built in v0.13. Next: 6c. This file is the source of truth for the app.
+
+**Changes in v0.13 (Phase 6b-2, one scorer at a time):** the game in progress records who is scoring it (that phone's ID, a name, when they became scorer and when they were last active). Only that phone can change the game; every other phone is **view-only** with a "Viewing · Mike is scoring" banner, and tapping a hand shows its details. **Take over scoring** (with a confirmation) makes another phone the scorer; the old scorer's phone switches to view-only at once and says so. Changes an offline scorer made after someone took over are listed so they can be re-entered, never lost silently. "Who's scoring on this phone?" is asked once and can be changed in Group settings. The security rules enforce all of this (5.14). Settled: view-only phones can't record payments; only the scorer can start a new game or discard while one is in progress.
 
 **Changes in v0.12 (Phase 6b-1, shared group):** all game data moves from the phone to one shared online database (Firebase Firestore) for our group: every phone in the group can view and score, and history and stats are shared (1, 2, 4). Phones join with a private invite link or code, with no accounts or passwords (5.13). One game in progress at a time for the group. A separate **Practice** group for testing. **Discard game** (5.1). **Group settings** screen (5.13). Import now adds a backup's games to the group instead of replacing everything, and never adds a game twice (5.9). One scorer at a time with "Take over scoring" planned for 6b-2. New build plan (7): 6b-1 … 6e, then 7.
 
@@ -29,7 +31,7 @@
 A **scoring-only** phone app for our Sheepshead group. We deal and play with real cards. The app only records each hand and keeps the running score.
 
 - **One shared group:** all games live in one shared online database for our group. Any phone in the group can view and score; history and stats are shared no matter whose phone was used (5.13).
-- **One scorer at a time** per game. Anyone can **Take over scoring**, with a confirmation (Phase 6b-2). Everyone else sees the score live.
+- **One scorer at a time** per game. Anyone can **Take over scoring**, with a confirmation. Everyone else sees the score live, view-only (5.14).
 - **One game in progress** at a time for the group.
 - **Goals:** accurate math; fast entry with a drink in one hand; forgiving (easy to fix mistakes); clean enough to show off as a portfolio project.
 - **Not in v1:** playing cards in the app, leasters, cracking/knocking/blitzing, App Store / Play Store, more than one person scoring the same game at the same moment.
@@ -47,10 +49,10 @@ A **scoring-only** phone app for our Sheepshead group. We deal and play with rea
 | Data storage | One shared online database for the group: **Firebase Firestore** (free tier), changed from "on the scorekeeper's phone" in v0.12 | The whole group shares one set of games; history survives a lost or wiped phone |
 | Sign-in | Firebase **anonymous** sign-in: each phone signs itself in, no accounts or passwords | Nothing to set up for friends; the invite link is the key (5.13) |
 | Offline | Firestore keeps a copy on the phone | Scoring works with no signal and syncs when the phone is back online |
-| Security | Firestore security rules (`firestore.rules`, published in the Firebase console) | Only signed-in phones that know the group's code can read or write it; nobody can list or find groups |
+| Security | Firestore security rules (`firestore.rules`, published in the Firebase console) | Only signed-in phones that know the group's code can read or write it; nobody can list or find groups; only the scorer's phone can change the game in progress (5.14) |
 | Backup | Export / import one backup file with the group's games (5.9) | An extra copy outside Firebase |
 
-**Storage note:** the phone keeps only which group it's in, the time of its last backup, and the database's offline copy. On iPhones, an app added to the home screen has **separate storage from Safari**, so it joins the group separately (5.13).
+**Storage note:** the phone keeps only which group it's in, the time of its last backup, its scorer name, the scorer's changes not yet confirmed by the database (and any refused after a take-over, until read), and the database's offline copy. On iPhones, an app added to the home screen has **separate storage from Safari**, so it joins the group separately (5.13).
 
 ---
 
@@ -168,9 +170,9 @@ At any time, record "**A pays B $X**":
 ## 4. How the data is stored (plain English)
 
 - **Group** (in the shared database): name, and whether it's a **Practice** group. Its ID is a random 12-character code that's also the invite code (5.13). Under it:
-  - **Current state:** the one **game in progress** (or none), and the **last players** (offered when a new game starts).
+  - **Current state:** the one **game in progress** (or none), **who is scoring it** (the scoring phone's ID, their name, when they became scorer, when they last changed anything; 5.14), and the **last players** (offered when a new game starts). The scorer is kept next to the game, not inside it, so taking over never changes the game itself, its backups or Past Games.
   - **Past games:** finished, replaced and imported games. Each one's ID comes from its contents, so the same game is never stored twice.
-- Each phone remembers only **which group it's in** (with the name, to show offline).
+- Each phone remembers only **which group it's in** (with the name, to show offline) and the **name of whoever scores on it** (5.14).
 
 - **Game:** date, list of players in seat order, list of entries, **passes on the current hand** (how much the current multiplier was raised above its starting value), **scheduled doublers left**, and the **chosen next dealer** (only when the scorekeeper picked someone other than the usual next dealer; cleared when a hand is scored).
 - **Player:** name, nickname (1–4 letters or numbers), active or left.
@@ -189,7 +191,9 @@ At any time, record "**A pays B $X**":
 - Starting a new game asks for confirmation if a game is in progress. If that game has any scored hands, it's kept for Past Games rather than deleted.
 - The game in progress is saved to the group after every change; every phone in the group sees it within a second or two.
 - **Group label** at the top: the group's name (with a purple **PRACTICE** tag for a practice group) and a live/offline line, e.g. "Live: in step with the group" or "Offline: changes are saved on this phone and will sync when you're back online". Tapping it opens Group settings (5.13).
-- **Discard game** (when a game is in progress): asks for confirmation, then throws the game away for every phone in the group, **without** saving it to Past Games.
+- **Discard game** (when a game is in progress, scorer's phone only): asks for confirmation, then throws the game away for every phone in the group, **without** saving it to Past Games.
+- **Continue Game** also says who is scoring: "You're scoring (as Mike)" or "Viewing · Mike is scoring".
+- While a game is in progress, **New Game** only works on the scorer's phone; on other phones it's grayed out with "Only the scorer can start a new game. Open the game and tap Take over scoring." With no game in progress, any phone can start one. Starting a new game makes that phone the scorer.
 - **Backup** section: **Export backup** (with "Last backup: 3 days ago" or "Never" under it) and **Import backup**. See 5.9.
 - **Auto-end (Phase 6c):** if the current game has had no activity for 24 hours (nothing added or changed), it ends automatically and moves to Past Games. The next time the app opens it shows a short note, e.g. "Your game from Fri, Dec 4 ended automatically and was moved to Past Games."
 
@@ -246,6 +250,8 @@ Codes combine, e.g. `x2 B NS`.
 - **Score next hand** (big)
 - **Add doublers**: quick buttons (**+1**, **+5**, **+1 round** = one per active player) and a number pad to set the count to any number (0 cancels).
 - **Points / $** toggle, **Payment**, **Players**, **Home**. *(Menu with end game and settings comes in Phase 6c.)*
+
+**View-only (phones that aren't scoring, 5.14):** a **"Viewing · Mike is scoring"** banner at the top with a **Take over scoring** button. Score next hand, Add doublers, Payment, Players, the multiplier button and the `Dealer: …` button are gone (the multiplier and dealer are still shown as plain text). Tapping a hand row shows that hand's details read-only: dealer, picker, partner, result, multiplier, who sat, and each player's +/− for the hand. Payment rows can't be tapped. Points / $ and Home work as usual (Points / $ is per phone). The grid updates live as the scorer enters hands.
 
 **Editing:** tap any hand row → opens that hand in the hand scoring view (5.4), filled in exactly as it was entered, with each player's score before that hand. **Cancel** leaves it unchanged. If **Score** would change anyone's points, ask "Are you sure you want to change hand #N? Scores after it will be recalculated." (If no points change, e.g. only the dealer was fixed, it saves without asking.) Every later row updates. Hands keep their numbers and their recorded dealers. There is no delete for hands. After saving, the score view opens at the last row as usual (see Scrolling); the changed row flashes if it's on screen. Tapping a payment row opens the payment form to edit it or remove it (removing asks first). The payment form opens **only** from the Payment button or by tapping a payment row (the phone's forward swipe doesn't reopen it).
 - Editing an old hand lists the players who were at the table for that hand: someone who left later is shown, someone added later isn't. **Make dealer** while editing only moves the dealer marker, as for a new hand.
@@ -347,7 +353,18 @@ Reached from the start screen. Works on the **group's** data (v0.12).
 - **Group settings** (tap the group label on the start screen): which group this phone is in (real or PRACTICE, plus the live/offline line), rename the group, the code and link with **Share link** and **Copy link**, home-screen steps, and **Leave this group on this phone** (with confirmation; the group's games aren't touched) to switch groups.
 - **Practice group:** a separate group for testing (e.g. kept in Safari while the real group is in the home-screen app). Its games never appear in the real group's history or stats. It's marked everywhere: a purple PRACTICE tag next to its name and a purple frame around every screen. A group can't be switched between practice and real.
 - **Security rules** (`firestore.rules`): a phone must be signed in (anonymously) and know a group's exact code to read or write it; nobody can list or search groups; groups can't be deleted; only the name can be changed.
-- **Scorer role (Phase 6b-2):** one scorer at a time per game; anyone can **Take over scoring** with a confirmation. Until then, any phone in the group can score; if two phones change the game at the same moment, the last change wins.
+- **Scorer role:** see 5.14.
+- **Scorer name:** Group settings has **Who's scoring on this phone** with the name and **Save**.
+
+### 5.14 One scorer at a time (Phase 6b-2)
+- **Who's scoring:** the game in progress records the scorer: that phone's ID (its anonymous sign-in ID), the name typed on it, when it became scorer, and when it last changed anything ("last active"). On iPhone, Safari and the home-screen app count as different phones.
+- **Scorer name:** the first time a phone starts a game, takes over, or imports a game in progress, it asks **"Who's scoring on this phone?"** (1–24 characters). The phone remembers it; it's changed in Group settings (5.13) and takes effect with the scorer's next change. *(Linked to player profiles in Phase 6c.)*
+- **Only the scorer's phone can change the game:** hands (new and edits), payments, players (add, edit, seats, leave, rejoin), Add doublers, the multiplier, the dealer, Discard, and New Game while a game is in progress. Every other phone is **view-only** (5.3).
+- **Starting a new game** (or importing a game in progress when there is none) makes that phone the scorer.
+- **Take over scoring:** the button in the viewing banner asks: "Mike is scoring (last active 2 min ago). Take over? Mike's phone will switch to view-only." **Take over** (after the name question, the first time) makes this phone the scorer. A game from before v0.13 has no scorer: the banner says "Viewing · Nobody is scoring" and the question is "Nobody is scoring this game right now. Score it on this phone?".
+- **On the old scorer's phone:** it switches to view-only right away and shows **"Nacho took over scoring."** If it was in the middle of something, it adds what wasn't saved and goes back to the score view: "The hand you were entering wasn't saved." (new hand), "The change you were making to that hand wasn't saved." (editing), "The payment you were entering wasn't saved.", or "Anything you hadn't finished on the Players screen wasn't saved."
+- **Offline scorer:** the scorer's phone keeps a note of its changes until the database confirms them. If it was offline and kept scoring after someone else took over, the database refuses those changes when it reconnects. The phone then shows **"These 2 changes weren't saved"**: "Nacho took over scoring while this phone was offline, so these couldn't be saved. Ask Nacho to enter them again:" and one line per change with its details, e.g. `Hand 9: Nacho picked with Curran · Won, No Schneider · x2 · Dealer: Nicki · Commy −2, Nacho +8, …`, `Payment: Steph paid Nacho $1.00`, `Steph left`, `New player: Joe (JO)`; an edited hand starts with `Changed:`. Doubler and multiplier changes aren't listed. The list stays (even if the app is closed) until **OK, they've been re-entered** is tapped.
+- **Security rules** (`firestore.rules`): only the phone recorded as the scorer can change the game in progress. Any phone in the group can take over: a change that touches only the scorer, and makes this phone the scorer. With no game in progress, any phone can start one and becomes its scorer. Past games can still be added by any phone in the group (imports).
 
 ---
 
@@ -400,7 +417,7 @@ Each phase ends with something you can try on your phone.
 | 5. Money, payments, doublers, leaving ✅ | $ toggle, payments, Nobody picked (tap the multiplier), scheduled doublers, leave/rejoin | Sections 6.2 and 6.4 work |
 | 6a. Install, offline, backup ✅ | Home-screen install (iPhone + Android), works offline, "New version available" message, backup export/import (5.9, 5.10) | Installed app opens with no internet; a backup exports and imports back |
 | 6b-1. Shared database ✅ | Firebase Firestore with anonymous sign-in and offline support; create/join a group by invite link or code; live sync; security rules; Discard game; Group settings; Practice group; backup with the group's data (5.9, 5.13) | Two phones in the same group see each hand within a second or two |
-| 6b-2. Scorer role | One scorer at a time per game; **Take over scoring** with a confirmation | Only the scorer's phone can enter hands; another phone can take over |
+| 6b-2. Scorer role ✅ | One scorer at a time per game; scorer name; view-only mode with hand details; **Take over scoring** with a confirmation; unsaved offline changes listed; security rules (5.14) | Only the scorer's phone can enter hands; another phone can take over |
 | 6c. Profiles, ending games | Player roster (5.11), End game, auto-end after 24 hours, Past Games screen (read-only) | A finished game shows in Past Games |
 | 6d. Lifetime stats | Stats across games, per roster profile | Stats match a few games added up by hand |
 | 6e. Bump celebration | Animation, spoken bump phrases, Settings with mute and phrase list (5.8, 5.12) | Checking bump says a random phrase |
@@ -418,7 +435,7 @@ Each phase ends with something you can try on your phone.
 
 ## 9. Open questions
 
-None right now. (Not yet decided, for 6b-2: whether a phone that isn't the scorer can still record payments.)
+None right now.
 
 ## 10. Decisions log
 - Picker alone: +4 / +8 / +12 wins; −8 / −16 / −24 losses (×M). Confirmed.
@@ -459,3 +476,7 @@ None right now. (Not yet decided, for 6b-2: whether a phone that isn't the score
 - Discard game (v0.12): throws away the game in progress without saving it, after a confirmation.
 - Import (v0.12): adds a backup's games to the group, never deleting anything and never adding the same game twice (changed from replacing all data). Old phone-only games are offered once for copying into the group.
 - Build plan (v0.12): 6b-1 shared database + invite + live sync; 6b-2 scorer role and take-over; 6c profiles + end game + auto-end + past games; 6d lifetime stats; 6e bump celebration; 7 later (Venmo QR payouts).
+- Scorer role (v0.13): the game in progress records its scorer (phone ID, name, since, last active), kept next to the game rather than inside it. Only the scorer's phone can change the game, enforced by the security rules. Every other phone is view-only with a "Viewing · Mike is scoring" banner; tapping a hand shows its details.
+- Take over scoring (v0.13): any phone, after a confirmation naming the scorer and when they were last active. The old scorer's phone switches to view-only at once and says what wasn't saved. Changes an offline scorer made after a take-over are listed with their details, kept until read, so they can be re-entered.
+- View-only phones can't record payments (v0.13). Only the scorer can start a new game or discard while one is in progress; with no game in progress anyone can start one and becomes the scorer.
+- Scorer name (v0.13): asked once per phone ("Who's scoring on this phone?"), remembered on the phone, changeable in Group settings. To be linked to player profiles in 6c.

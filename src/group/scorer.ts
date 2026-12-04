@@ -1,0 +1,118 @@
+// One scorer at a time (SPEC 5.14): who is scoring the game in progress, and
+// who may change what. Plain functions, no database, so they're easy to test.
+//
+// `stateWriteAllowed` says the same thing as the security rules in
+// firestore.rules. The pretend database used in tests (memoryBackend.ts)
+// follows it, so the tests check the rules' logic too.
+import type { Game, Player } from '../engine'
+
+/** Who is scoring the game in progress. Kept next to the game (not inside it). */
+export interface Scorer {
+  /** The scoring phone's ID: its anonymous sign-in ID. */
+  uid: string
+  /** The name typed on that phone, e.g. "Mike". */
+  name: string
+  /** When this phone became the scorer (milliseconds since 1970). */
+  since: number
+  /** When the scorer last changed the game, or took over (milliseconds since 1970). */
+  lastActive: number
+}
+
+/** The longest scorer name. */
+export const SCORER_NAME_MAX = 24
+
+export function cleanScorerName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').slice(0, SCORER_NAME_MAX)
+}
+
+export function isScorerRecord(v: unknown): v is Scorer {
+  const s = v as Scorer
+  return (
+    !!s &&
+    typeof s.uid === 'string' &&
+    typeof s.name === 'string' &&
+    s.name.length > 0 &&
+    s.name.length <= SCORER_NAME_MAX &&
+    typeof s.since === 'number' &&
+    typeof s.lastActive === 'number'
+  )
+}
+
+/** A phone becomes the scorer. */
+export function newScorer(uid: string, name: string, now: number): Scorer {
+  return { uid, name: cleanScorerName(name), since: now, lastActive: now }
+}
+
+/** The scorer after changing the game: same phone, latest name, active now. */
+export function activeScorer(scorer: Scorer, name: string, now: number): Scorer {
+  return { ...scorer, name: cleanScorerName(name) || scorer.name, lastActive: now }
+}
+
+/** True if this phone is the one scoring. */
+export function isMe(scorer: Scorer | null | undefined, myId: string | null): boolean {
+  return !!scorer && !!myId && scorer.uid === myId
+}
+
+/** The group's "current" record in the database, as the rules see it. */
+export interface StateDoc {
+  game: Game | null
+  lastPlayers: Player[] | null
+  scorer: Scorer | null
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+/**
+ * May the phone `uid` change the group's state from `before` (null = nothing
+ * saved yet) to `after`? The same rules as firestore.rules:
+ * 1. Take over scoring: anyone may change only the scorer, to themselves.
+ * 2. The scorer may change anything, as long as they stay the scorer.
+ * 3. With no game in progress, anyone may start one (and becomes its scorer).
+ */
+export function stateWriteAllowed(before: StateDoc | null, after: StateDoc, uid: string): boolean {
+  const meAfter = isScorerRecord(after.scorer) && after.scorer.uid === uid
+  if (!before) return after.game === null || meAfter
+  const onlyScorerChanged = same(before.game, after.game) && same(before.lastPlayers, after.lastPlayers)
+  if (onlyScorerChanged && meAfter) return true
+  if (isScorerRecord(before.scorer) && before.scorer.uid === uid && meAfter) return true
+  if (before.game === null) return after.game === null || meAfter
+  return false
+}
+
+/** The error a refused change gives (the same code Firestore uses). */
+export function refused(): Error & { code: string } {
+  return Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' })
+}
+
+/** "just now", "2 min ago", "1 hr ago", "3 days ago". */
+export function formatAgo(then: number, now: number): string {
+  const minutes = Math.floor((now - then) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} hr ago`
+  const days = Math.floor(hours / 24)
+  return `${days} day${days === 1 ? '' : 's'} ago`
+}
+
+/** The take-over question (SPEC 5.14). */
+export function takeOverMessage(scorer: Scorer | null, now: number): string {
+  if (!scorer) return 'Nobody is scoring this game right now. Score it on this phone?'
+  return `${scorer.name} is scoring (last active ${formatAgo(scorer.lastActive, now)}). Take over? ${scorer.name}’s phone will switch to view-only.`
+}
+
+/** What the scorer was in the middle of when someone took over, if anything. */
+export type Interrupted = 'hand' | 'edit' | 'payment' | 'players' | null
+
+const INTERRUPTED: Record<Exclude<Interrupted, null>, string> = {
+  hand: 'The hand you were entering wasn’t saved.',
+  edit: 'The change you were making to that hand wasn’t saved.',
+  payment: 'The payment you were entering wasn’t saved.',
+  players: 'Anything you hadn’t finished on the Players screen wasn’t saved.',
+}
+
+/** What the old scorer's phone says when someone takes over (SPEC 5.14). */
+export function takenOverMessage(newScorer: Scorer, interrupted: Interrupted): string {
+  const lost = interrupted ? ` ${INTERRUPTED[interrupted]}` : ''
+  return `${newScorer.name} took over scoring.${lost}`
+}

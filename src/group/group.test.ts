@@ -13,10 +13,13 @@ import {
   stableStringify,
 } from './actions'
 import { createMemoryBackend } from './memoryBackend'
+import { newScorer } from './scorer'
 import type { GroupBackend, GroupInfo, GroupState, SyncStatus } from './types'
 
 const ID = 'K7QM3XWP9TRB'
-const EMPTY_STATE: GroupState = { game: null, lastPlayers: null }
+const EMPTY_STATE: GroupState = { game: null, lastPlayers: null, scorer: null }
+/** The phone the tests use ("phone-1"), as the scorer. */
+const ME = newScorer('phone-1', 'Mike', 1_000)
 const fresh = (date = '2026-12-05') => startNewGame(SAMPLE_PLAYERS, date)
 
 /** A phone watching the group: remembers the latest info and state it was sent. */
@@ -62,11 +65,11 @@ describe('a shared group (SPEC 5.13)', () => {
     const backend = await newGroup()
     const scorer = phone(backend)
     const friend = phone(backend)
-    await backend.saveGame(ID, buildSampleGame())
+    await backend.saveGame(ID, buildSampleGame(), ME)
     expect(friend.seen.state?.game).toEqual(buildSampleGame())
     expect(friend.seen.sync).toBe('synced')
     const later = addDoublers(buildSampleGame(), 3)
-    await backend.saveGame(ID, later)
+    await backend.saveGame(ID, later, ME)
     expect(friend.seen.state?.game).toEqual(later)
     expect(scorer.seen.state?.game).toEqual(later)
   })
@@ -74,7 +77,7 @@ describe('a shared group (SPEC 5.13)', () => {
   it('saving the game also remembers its players for the next game', async () => {
     const backend = await newGroup()
     const p = phone(backend)
-    await backend.saveGame(ID, buildSampleGame())
+    await backend.saveGame(ID, buildSampleGame(), ME)
     expect(p.seen.state?.lastPlayers).toEqual(buildSampleGame().players)
   })
 
@@ -82,7 +85,7 @@ describe('a shared group (SPEC 5.13)', () => {
     const backend = await newGroup()
     const p = phone(backend)
     p.stop()
-    await backend.saveGame(ID, buildSampleGame())
+    await backend.saveGame(ID, buildSampleGame(), ME)
     expect(p.seen.state).toEqual(EMPTY_STATE)
   })
 
@@ -107,8 +110,8 @@ describe('only one game in progress; starting and discarding (SPEC 5.1)', () => 
   it('a new game replaces the one in progress, which is kept for Past Games', async () => {
     const backend = await newGroup()
     const p = phone(backend)
-    await backend.saveGame(ID, buildSampleGame())
-    await backend.startGame(ID, fresh(), gameToKeep(buildSampleGame()))
+    await backend.saveGame(ID, buildSampleGame(), ME)
+    await backend.startGame(ID, fresh(), gameToKeep(buildSampleGame()), ME)
     expect(p.seen.state?.game).toEqual(fresh())
     expect((await backend.listPastGames(ID)).map((g) => g.game)).toEqual([buildSampleGame()])
   })
@@ -121,7 +124,7 @@ describe('only one game in progress; starting and discarding (SPEC 5.1)', () => 
   it('Discard game throws the game away for everyone, without saving it to Past Games', async () => {
     const backend = await newGroup()
     const friend = phone(backend)
-    await backend.saveGame(ID, buildSampleGame())
+    await backend.saveGame(ID, buildSampleGame(), ME)
     await backend.discardGame(ID)
     expect(friend.seen.state?.game).toBeNull()
     expect(friend.seen.state?.lastPlayers).toEqual(buildSampleGame().players) // still offered for the next game
@@ -165,7 +168,7 @@ describe('import into the group (SPEC 5.9): adds, never deletes, and only once',
     expect(describeImportPlan(plan, 'Thursday')).toBe(
       'Adds to “Thursday”: the game in progress, and 1 past game. Nothing in the group is deleted.',
     )
-    await backend.applyImport(ID, plan)
+    await backend.applyImport(ID, plan, ME)
     expect(p.seen.state?.game).toEqual(buildSampleGame())
     expect(p.seen.state?.lastPlayers).toEqual(buildSampleGame().players)
     expect(await backend.listPastGames(ID)).toHaveLength(1)
@@ -174,7 +177,7 @@ describe('import into the group (SPEC 5.9): adds, never deletes, and only once',
   it('importing the same backup again adds nothing', async () => {
     const backend = await newGroup()
     const p = phone(backend)
-    await backend.applyImport(ID, planImport(oldPhone, EMPTY_STATE, []))
+    await backend.applyImport(ID, planImport(oldPhone, EMPTY_STATE, []), ME)
     const again = planImport(oldPhone, p.seen.state!, await backend.listPastGames(ID))
     expect(isEmptyImport(again)).toBe(true)
     expect(again.alreadyThere).toBe(2)
@@ -184,7 +187,7 @@ describe('import into the group (SPEC 5.9): adds, never deletes, and only once',
   it('the same game, after a trip through the database, is still recognized', async () => {
     const backend = await newGroup()
     const p = phone(backend)
-    await backend.applyImport(ID, planImport(oldPhone, EMPTY_STATE, []))
+    await backend.applyImport(ID, planImport(oldPhone, EMPTY_STATE, []), ME)
     // A backup exported from the group, then imported back: nothing new.
     const exported = groupBackupData(p.seen.state!, await backend.listPastGames(ID))
     expect(isEmptyImport(planImport(exported, p.seen.state!, await backend.listPastGames(ID)))).toBe(true)
@@ -194,26 +197,26 @@ describe('import into the group (SPEC 5.9): adds, never deletes, and only once',
     const backend = await newGroup()
     const p = phone(backend)
     const groupGame = { ...fresh(), entries: buildSampleGame().entries.slice(0, 2) }
-    await backend.saveGame(ID, groupGame)
+    await backend.saveGame(ID, groupGame, ME)
     const plan = planImport(oldPhone, p.seen.state!, [])
     expect(plan.setGame).toBeNull()
     expect(plan.currentToPast).toBe(true)
     expect(plan.addPast).toHaveLength(2)
     expect(describeImportPlan(plan, 'Thursday')).toContain('goes to past games, because “Thursday” already has a game in progress')
-    await backend.applyImport(ID, plan)
+    await backend.applyImport(ID, plan, ME)
     expect(p.seen.state?.game).toEqual(groupGame) // untouched
     expect(await backend.listPastGames(ID)).toHaveLength(2)
   })
 
   it('a backup’s game in progress with nothing recorded isn’t added to past games', () => {
-    const plan = planImport({ currentGame: fresh('2026-11-02'), lastPlayers: null, pastGames: [] }, { game: buildSampleGame(), lastPlayers: null }, [])
+    const plan = planImport({ currentGame: fresh('2026-11-02'), lastPlayers: null, pastGames: [] }, { game: buildSampleGame(), lastPlayers: null, scorer: null }, [])
     expect(isEmptyImport(plan)).toBe(true)
   })
 
   it('last players only fill in when the group has none', () => {
     const onlyPlayers: AllData = { currentGame: null, lastPlayers: SAMPLE_PLAYERS, pastGames: [] }
     expect(planImport(onlyPlayers, EMPTY_STATE, []).setLastPlayers).toEqual(SAMPLE_PLAYERS)
-    expect(planImport(onlyPlayers, { game: null, lastPlayers: SAMPLE_PLAYERS.slice(0, 5) }, []).setLastPlayers).toBeNull()
+    expect(planImport(onlyPlayers, { game: null, lastPlayers: SAMPLE_PLAYERS.slice(0, 5), scorer: null }, []).setLastPlayers).toBeNull()
   })
 
   it('a backup with the same past game twice adds it once', () => {
@@ -230,7 +233,7 @@ describe('export from the group', () => {
     const p = phone(backend)
     const dec1 = { ...fresh('2026-12-01'), entries: buildSampleGame().entries }
     const nov1 = { ...fresh('2026-11-01'), entries: buildSampleGame().entries }
-    await backend.applyImport(ID, planImport({ currentGame: buildSampleGame(), lastPlayers: null, pastGames: [dec1, nov1] }, EMPTY_STATE, []))
+    await backend.applyImport(ID, planImport({ currentGame: buildSampleGame(), lastPlayers: null, pastGames: [dec1, nov1] }, EMPTY_STATE, []), ME)
     const data = groupBackupData(p.seen.state!, await backend.listPastGames(ID))
     expect(data.currentGame).toEqual(buildSampleGame())
     expect(data.lastPlayers).toEqual(buildSampleGame().players)

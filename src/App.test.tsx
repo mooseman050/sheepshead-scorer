@@ -2,6 +2,7 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import App, { type GroupActions } from './App'
 import { createMemoryBackend } from './group/memoryBackend'
+import { newScorer, type Scorer } from './group/scorer'
 import { Root } from './Root'
 import {
   addPlayerToGame,
@@ -44,16 +45,23 @@ const noActions: GroupActions = {
   loadData: async () => ({ currentGame: null, lastPlayers: null, pastGames: [] }),
   planImport: async () => ({ setGame: null, setLastPlayers: null, addPast: [], currentToPast: false, alreadyThere: 0 }),
   applyImport: noop,
+  takeOver: noop,
+  setScorerName: noop,
+  dismissLost: noop,
 }
-const renderApp = (game: Game | null, group = GROUP, loaded = true) =>
+/** This phone, scoring as Mike (by default the app tests are on the scorer's phone). */
+const MIKE = newScorer('me', 'Mike', 0)
+const renderApp = (game: Game | null, group = GROUP, loaded = true, scorer: Scorer | null = MIKE) =>
   text(
     renderToString(
       <App
         group={group}
-        state={loaded ? { game, lastPlayers: null } : null}
+        state={loaded ? { game, lastPlayers: null, scorer: game ? scorer : null } : null}
         sync="synced"
         actions={noActions}
         onLeaveGroup={noop}
+        myId="me"
+        scorerName="Mike"
       />,
     ),
   )
@@ -480,5 +488,105 @@ describe('players screen: leaving and rejoining', () => {
     const html = text(renderToString(<PlayersScreen game={game} onChange={noop} onDone={noop} />))
     expect(html).toContain('Left the game · score −4')
     expect(html).toContain('>Rejoin<')
+  })
+})
+
+describe('one scorer at a time: view-only phones (SPEC 5.14)', () => {
+  const NACHO = newScorer('nacho-phone', 'Nacho', 0)
+  const renderViewing = (scorer: Scorer | null, game = buildSampleGame()) =>
+    text(
+      renderToString(
+        <GameScreen
+          game={game}
+          onChange={noop}
+          unit="points"
+          onToggleUnit={noop}
+          onScoreHand={noop}
+          onEditHand={noop}
+          onPayment={noop}
+          onPlayers={noop}
+          onHome={noop}
+          viewing={{ scorer, onTakeOver: noop }}
+        />,
+      ),
+    )
+
+  it('score view: "Viewing · Nacho is scoring" banner with Take over scoring', () => {
+    const html = renderViewing(NACHO)
+    expect(html).toContain('<b>Viewing</b> · Nacho is scoring')
+    expect(html).toContain('Take over scoring')
+  })
+
+  it('nothing that changes the game; Points / $ and Home still there', () => {
+    const html = renderViewing(NACHO)
+    for (const gone of ['Score next hand', 'Add doublers', '>Payment<', '>Players<', 'tap +1', 'dealer-tap', 'Tap to edit']) {
+      expect(html).not.toContain(gone)
+    }
+    expect(html).toContain('Points')
+    expect(html).toContain('Home')
+    expect(html).toContain('Hand 7 ·</span> <span class="status-part">Dealer: Big P</span>') // plain text, not a button
+    expect(html).toContain('Hand 3. Tap to see its details.')
+  })
+
+  it('the grid still shows every row', () => {
+    const html = renderViewing(NACHO)
+    expect(html.match(/class="grid-hand/g)).toHaveLength(6)
+    expect(html).toContain('BP → CO $2.00')
+  })
+
+  it('a game from before scorers: "Nobody is scoring"', () => {
+    expect(renderViewing(null)).toContain('<b>Viewing</b> · Nobody is scoring')
+  })
+
+  it('the scorer’s own phone: no banner, all the buttons', () => {
+    const html = renderGame(buildSampleGame())
+    expect(html).not.toContain('Viewing')
+    expect(html).toContain('Score next hand')
+  })
+
+  it('start screen on a viewing phone: who is scoring; no Discard; New Game only for the scorer', () => {
+    const html = renderApp(buildSampleGame(), GROUP, true, NACHO)
+    expect(html).toContain('Viewing · Nacho is scoring')
+    expect(html).toContain('Continue Game')
+    expect(html).not.toContain('Discard game')
+    expect(html).toMatch(/<button type="button" class="button big" disabled="">New Game/)
+    expect(html).toContain('Only the scorer can start a new game')
+  })
+
+  it('start screen on the scorer’s phone: "You’re scoring (as Mike)", Discard and New Game', () => {
+    const html = renderApp(buildSampleGame())
+    expect(html).toContain('You’re scoring (as Mike)')
+    expect(html).toContain('Discard game')
+    expect(html).not.toContain('Only the scorer')
+  })
+
+  it('changes that didn’t save are listed until OK', () => {
+    const html = text(
+      renderToString(
+        <App
+          group={GROUP}
+          state={{ game: buildSampleGame(), lastPlayers: null, scorer: NACHO }}
+          sync="synced"
+          actions={noActions}
+          onLeaveGroup={noop}
+          myId="me"
+          scorerName="Mike"
+          lost={{ takenBy: 'Nacho', items: ['Payment: Steph paid Nacho $1.00'] }}
+        />,
+      ),
+    )
+    expect(html).toContain('This change wasn’t saved')
+    expect(html).toContain('Nacho took over scoring while this phone was offline')
+    expect(html).toContain('Payment: Steph paid Nacho $1.00')
+  })
+
+  it('group settings: who’s scoring on this phone, changeable', () => {
+    const html = text(
+      renderToString(
+        <GroupSettingsScreen group={GROUP} sync="synced" scorerName="Mike" onRename={noop} onLeaveGroup={noop} onDone={noop} />,
+      ),
+    )
+    expect(html).toContain('Who’s scoring on this phone')
+    expect(html).toContain('value="Mike"')
   })
 })
