@@ -11,6 +11,7 @@ import {
   paymentChoices,
   previewPayment,
   type PaymentChoice,
+  type PaymentStart,
   PAYMENT_STEPS_CENTS,
   type Game,
   type PaymentEntry,
@@ -26,16 +27,25 @@ interface Props {
   /** Only when editing: removes the payment. */
   onRemove?: () => void
   onCancel: () => void
+  /** A new payment starts filled in like this ("Who owes what", SPEC 5.15). */
+  start?: PaymentStart | null
+  /** Set for a payment on a past game: e.g. "Dec 4 game" (SPEC 5.7). */
+  pastTitle?: string | null
+  /** Saving: show "Saving…" and turn off Save. */
+  busy?: boolean
+  /** Why the last save didn't work, or null. */
+  problem?: string | null
 }
 
-export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel }: Props) {
+export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel, start = null, pastTitle = null, busy = false, problem = null }: Props) {
   // Everyone is listed, including players who left: they may settle up.
   const players = game.players
   const existing = editIndex === null ? undefined : game.entries[editIndex]
   const initial = existing?.kind === 'payment' ? existing : null
-  const [fromId, setFromId] = useState<PlayerId | null>(initial?.fromId ?? null)
-  const [toId, setToId] = useState<PlayerId | null>(initial?.toId ?? null)
-  const [amount, setAmount] = useState(centsToDollarsText(initial?.amountCents ?? 0))
+  const first = initial ?? start
+  const [fromId, setFromId] = useState<PlayerId | null>(first?.fromId ?? null)
+  const [toId, setToId] = useState<PlayerId | null>(first?.toId ?? null)
+  const [amount, setAmount] = useState(centsToDollarsText(first?.amountCents ?? 0))
   /** What the payer owes now (their negative total), leaving out the payment being edited. */
   const owed = (id: PlayerId | null) => (id ? amountOwedCents(game, id, editIndex) : 0)
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -58,6 +68,7 @@ export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel }: P
   return (
     <main className="screen payment-screen">
       <h1>{initial ? 'Edit payment' : 'Payment'}</h1>
+      {pastTitle && <p className="muted center">On the {pastTitle} game. Only payments can be added to a past game.</p>}
 
       <section aria-labelledby="from-title">
         <h2 id="from-title">Who pays?</h2>
@@ -138,10 +149,10 @@ export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel }: P
       )}
 
       <footer className="bottom-bar hand-bottom">
-        <p className={`bottom-reason ${form.ok ? 'ready' : 'problem'}`} role="status">
-          {form.ok
+        <p className={`bottom-reason ${form.ok && !problem ? 'ready' : 'problem'}`} role="status">
+          {problem ?? (form.ok
             ? `${name(form.payment.fromId)} pays ${name(form.payment.toId)} ${formatMoney(form.payment.amountCents / CENTS_PER_POINT)}`
-            : form.reason}
+            : form.reason)}
         </p>
         <div className="bottom-buttons">
           <button type="button" className="button" onClick={onCancel}>
@@ -150,10 +161,10 @@ export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel }: P
           <button
             type="button"
             className="button primary grow"
-            disabled={!form.ok}
+            disabled={!form.ok || busy}
             onClick={() => form.ok && onSave(form.payment)}
           >
-            Save
+            {busy ? 'Saving…' : 'Save'}
           </button>
         </div>
       </footer>

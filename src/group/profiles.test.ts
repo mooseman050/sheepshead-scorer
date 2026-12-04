@@ -104,7 +104,9 @@ describe('converting a group’s existing games (SPEC 5.11)', () => {
     open(a.otherPhone('phone-B'))
     open(a.otherPhone('phone-C'))
     await settle()
-    expect(roster(open(a.otherPhone('phone-D')))).toHaveLength(8)
+    const D = open(a.otherPhone('phone-D'))
+    await settle()
+    expect(roster(D)).toHaveLength(8)
   })
 
   it('the Practice group is converted the same way, separately', async () => {
@@ -165,7 +167,9 @@ describe('the roster and the scorer (SPEC 5.11, 5.14)', () => {
     A.saveProfile(mike)
     A.saveProfile({ ...mike, archived: true })
     await settle()
-    expect(roster(open(a.otherPhone('phone-B')))).toEqual([{ ...mike, archived: true }])
+    const B = open(a.otherPhone('phone-B'))
+    await settle()
+    expect(roster(B)).toEqual([{ ...mike, archived: true }])
     A.deleteProfile('p-mike')
     await settle()
     expect(roster(A)).toEqual([])

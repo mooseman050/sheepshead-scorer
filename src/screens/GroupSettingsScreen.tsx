@@ -10,12 +10,17 @@ import { isApple, isInstalledApp } from '../group/device'
 import { ScorerPickerDialog } from '../components/ScorerDialogs'
 import type { Profile } from '../engine'
 import type { SyncStatus } from '../group/types'
+import type { NewInviteResult } from '../group/session'
 import type { Membership } from '../storage'
 import { MAX_GROUP_NAME } from './WelcomeScreen'
 
 interface Props {
   group: Membership
   sync: SyncStatus
+  /** The group's current invite code (its ID until someone made a new link). */
+  inviteCode?: string
+  /** "Make a new invite link" (SPEC 5.13). */
+  onNewInvite?: () => Promise<NewInviteResult>
   /** The name of whoever scores on this phone (SPEC 5.14), or null if never asked. */
   scorerName?: string | null
   /** Their roster profile, if chosen. */
@@ -36,6 +41,8 @@ interface Props {
 export function GroupSettingsScreen({
   group,
   sync,
+  inviteCode = group.id,
+  onNewInvite,
   scorerName = null,
   scorerProfileId = null,
   roster = [],
@@ -116,12 +123,12 @@ export function GroupSettingsScreen({
         </label>
       </section>
 
-      <InviteCard groupId={group.id} groupName={group.name} />
+      <InviteCard code={inviteCode} groupName={group.name} onNewInvite={onNewInvite} />
 
       {!installed && (
         <section className="card" aria-labelledby="install-title">
           <h2 id="install-title">Put it on your home screen</h2>
-          <InstallSteps groupId={group.id} apple={isApple()} />
+          <InstallSteps code={inviteCode} apple={isApple()} />
         </section>
       )}
 
@@ -159,7 +166,7 @@ export function GroupSettingsScreen({
       {leaving && (
         <ConfirmDialog
           title="Leave this group on this phone?"
-          message={`The group’s games aren’t deleted, and other phones aren’t affected. To come back, use the invite link or code ${formatCode(group.id)}.`}
+          message={`The group’s games aren’t deleted, and other phones aren’t affected. To come back, use the invite link or code ${formatCode(inviteCode)}. If you didn’t save it, someone in the group can send it to you.`}
           confirmLabel="Leave"
           onCancel={() => setLeaving(false)}
           onConfirm={() => {

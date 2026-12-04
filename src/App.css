@@ -2205,3 +2205,110 @@ body.practice-mode::after {
   padding: 0;
   margin: 0.5rem 0;
 }
+
+/* ---- Phase 6d-2 part 2: past games, Who owes what, Trash, invites ---- */
+
+.tabs {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+}
+
+.tab {
+  flex: 1;
+  min-height: 2.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.tab.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text, #fff);
+}
+
+.past-settled {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.past-settled.settled,
+.past-label.settled {
+  color: var(--good);
+}
+
+.past-settled.owed,
+.past-label.owed {
+  color: var(--danger);
+}
+
+.owes-section h2 {
+  margin-top: 1rem;
+}
+
+.owes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.owes-player {
+  margin: 0.5rem 0;
+  padding: 0.75rem 0.9rem;
+}
+
+.owes-line {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.owes-games {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.button.owes-game {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.8rem;
+}
+
+.button.owes-game.down {
+  color: var(--danger);
+}
+
+.button.owes-game.up {
+  color: var(--good);
+}
+
+.button.trash-link {
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+.trash-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.invite-card .text-me,
+.invite-card .new-invite,
+.save-invite .button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 0.6rem;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.locked-screen .button {
+  width: 100%;
+  margin-top: 0.75rem;
+}

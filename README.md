@@ -11,8 +11,17 @@ GitHub Pages at <https://mooseman050.github.io/sheepshead-scorer/>.
 screens. It installs to the home screen, works offline, and has backup export/import (Phase 6a).
 Since Phase 6b-1 the games live in a shared online database (Firebase Firestore), so every phone in
 the group sees the same game live; phones join with an invite link or code. See
-[FIREBASE.md](FIREBASE.md) for the database setup and security rules. The scorer role, past games,
-stats and the bump celebration come next.
+[FIREBASE.md](FIREBASE.md) for the database setup and security rules. Since then: the scorer role,
+player profiles, past games (with payments after the game, a Trash and "Who owes what"), the
+bump celebration, and invite links with a member list (Phase 6d-2). Lifetime stats come next.
+
+## Making your own copy (forks)
+
+This repository is public, but the database it talks to is ours: the security rules only let in
+phones that joined one of our groups, and creating new groups is turned off. If you copy (fork)
+this app, **set up your own Firebase project**: follow [FIREBASE.md](FIREBASE.md), put your
+project's web settings in `src/group/firebaseBackend.ts`, publish `firestore.rules` there, and
+turn group creation on long enough to make your group. Please don't point your copy at ours.
 
 ## Running it on your computer
 

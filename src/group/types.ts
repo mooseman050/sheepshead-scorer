@@ -16,7 +16,30 @@ export interface GroupInfo {
    * sound on any phone. Missing = on.
    */
   bumpCelebration?: boolean
+  /**
+   * True once someone made a new invite link (SPEC 5.13): from then on the
+   * group's own ID no longer works as an invite code. Missing = false.
+   */
+  inviteChanged?: boolean
 }
+
+/** What an invite code leads to (SPEC 5.13). */
+export type InviteLookup =
+  | { kind: 'found'; groupId: string; info: GroupInfo }
+  /** The code was the group's old invite, replaced by a new link. */
+  | { kind: 'replaced' }
+  | { kind: 'none' }
+
+/**
+ * Whether this phone is on the group's member list, which the database
+ * checks before letting it in (SPEC 5.13):
+ * - member: yes (or it just added itself);
+ * - locked: no, and it can't add itself, because the invite it joined with
+ *   was replaced by a new link: it needs the new link;
+ * - unknown: couldn't tell (offline, or the old security rules): carry on
+ *   and try again next time.
+ */
+export type MemberStatus = 'member' | 'locked' | 'unknown'
 
 /** What the group is doing now: the one game in progress, who's scoring it, and the last game's players. */
 export interface GroupState {
@@ -61,6 +84,12 @@ export interface PastGame {
   source?: PastSource
   /** When it was saved to Past Games (the database's clock, milliseconds), if known. */
   savedAt?: number | null
+  /**
+   * When it was deleted (moved to the Trash, SPEC 5.7), by the database's
+   * clock, or null/missing if it isn't in the Trash. It's deleted for good
+   * 30 days later.
+   */
+  deletedAt?: number | null
 }
 
 /**
@@ -99,6 +128,10 @@ export interface GroupWatcher {
   roster?: (profiles: Profile[], synced: boolean) => void
   /** The bump celebration list (SPEC 5.8); `synced` = straight from the database. */
   celebrations?: (items: CelebrationItem[], synced: boolean) => void
+  /** Past games, Trash included (SPEC 5.7); `synced` = straight from the database. */
+  past?: (past: PastGame[], synced: boolean) => void
+  /** The group's current invite code (SPEC 5.13): its ID until someone makes a new link. */
+  invite?: (code: string | null) => void
   error: (error: unknown) => void
 }
 
@@ -149,8 +182,34 @@ export interface GroupBackend {
   addPastGame(id: string, past: PastGame): Promise<void>
   /** Replaces a past game's contents, keeping its ID, source and date saved (converting to profiles). */
   updatePastGame(id: string, pastId: string, game: Game): Promise<void>
-  /** Removes a past game from history (and stats) for everyone. */
+  /**
+   * Changes a past game, as one database transaction (needs a connection):
+   * `change` gets the game as the database has it right now, so two phones
+   * recording payments at once never lose one. Used for payments on past games.
+   */
+  changePastGame(id: string, pastId: string, change: (game: Game) => Game): Promise<void>
+  /** Moves a past game to the Trash (deleted, but kept 30 days), or back out of it (`trashed` false). */
+  trashPastGame(id: string, pastId: string, trashed: boolean): Promise<void>
+  /** Deletes a past game for good (the database only allows it 30 days after it went to the Trash). */
   deletePastGame(id: string, pastId: string): Promise<void>
+  /** What an invite code leads to. Needs internet. */
+  lookupInvite(code: string): Promise<InviteLookup>
+  /** Adds this phone to the group's member list, using the invite code it joined with. Needs internet. */
+  joinGroup(id: string, code: string): Promise<void>
+  /**
+   * Makes sure this phone is on the member list. Phones that joined before
+   * the list existed add themselves with the group's ID, which works until
+   * someone makes a new invite link.
+   */
+  ensureMember(id: string): Promise<MemberStatus>
+  /**
+   * Makes a new invite link: a new code that works from now on, and the old
+   * link and code stop working for joining. Phones already in the group
+   * aren't affected. Needs a connection. Gives the new code.
+   */
+  newInvite(id: string): Promise<string>
+  /** Takes this phone off the member list (Leave this group on this phone). */
+  leaveGroup(id: string): Promise<void>
   /** Adds or changes a roster profile. */
   saveProfile(id: string, profile: Profile): Promise<void>
   /** Deletes a roster profile (only offered for people who never played). */

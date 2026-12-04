@@ -18,11 +18,13 @@ import {
   loadLostChanges,
   loadOfflineGame,
   loadOutbox,
+  loadMemberFlag,
   loadScorerName,
   loadScorerProfile,
   type OfflineGame,
   saveLastSeenGame,
   saveLostChanges,
+  saveMemberFlag,
   saveOfflineGame,
   saveOutbox,
   saveScorerName,
@@ -81,7 +83,23 @@ export interface SessionSnapshot {
   problem: string | null
   /** The last bump celebration to play, or null (SPEC 5.8). */
   bump: BumpEvent | null
+  /** The group's past games, Trash included (SPEC 5.7), or null while they're still loading. */
+  past: PastGame[] | null
+  /** The group's current invite code (SPEC 5.13): its ID until someone made a new link. */
+  inviteCode: string
+  /**
+   * This phone isn't on the group's member list and can't add itself: the
+   * invite it joined with was replaced by a new link. It needs the new link.
+   */
+  locked: boolean
 }
+
+/** How a "Make a new invite link" went. */
+export type NewInviteResult = { ok: true; code: string } | { ok: false; reason: 'offline' | 'error' }
+
+/** A past game in the Trash is deleted for good this long after it was deleted (SPEC 5.7). */
+export const TRASH_DAYS = 30
+const TRASH_MS = TRASH_DAYS * 24 * 60 * 60 * 1000
 
 /** How a take-over went: done, no connection, or someone else took over first. */
 export type TakeOverResult = 'ok' | 'offline' | 'changed' | 'error'
@@ -129,6 +147,8 @@ export class GroupSession {
   /** The app was closed (stop() was called): finish nothing more. */
   private stopped = false
   private lastBeat = 0
+  /** Past games in the Trash this phone already tried to delete for good. */
+  private purged = new Set<string>()
   /** When the app last came back to the screen (this phone's clock), for the bump celebration. */
   private visibleAt = -Infinity
   private bumps = 0
@@ -160,6 +180,9 @@ export class GroupSession {
       notes: [],
       problem: null,
       bump: null,
+      past: null,
+      inviteCode: id,
+      locked: false,
     }
     if (this.offlineGame) this.snap.state = this.display()
   }
@@ -225,6 +248,7 @@ export class GroupSession {
   /** Signs in and starts keeping the group live. Returns a function that stops it. */
   start(): () => void {
     let stopped = false
+    let stopWatching = () => {}
     this.backend.signIn().then(
       (uid) => {
         if (stopped) return
@@ -236,7 +260,46 @@ export class GroupSession {
         if (!stopped) this.report(e)
       },
     )
-    const stopWatching = this.backend.watchGroup(this.id, {
+    // The database only lets in phones on the group's member list (SPEC 5.13).
+    // A phone that joined before the list existed adds itself first.
+    const watch = () => {
+      if (!stopped) stopWatching = this.watch()
+    }
+    if (loadMemberFlag(this.id, this.store)) watch()
+    else {
+      this.backend.ensureMember(this.id).then(
+        (status) => {
+          if (stopped) return
+          if (status === 'member') saveMemberFlag(this.id, true, this.store)
+          if (status === 'locked') this.set({ locked: true })
+          else watch()
+        },
+        () => watch(),
+      )
+    }
+    const timers: (() => void)[] = []
+    if (this.options.timers !== false && typeof window !== 'undefined') {
+      const t = window.setInterval(() => this.tick(), TICK_MS)
+      const onVisible = () => {
+        if (document.visibilityState !== 'visible') return
+        this.markVisible()
+        this.tick(true)
+      }
+      document.addEventListener('visibilitychange', onVisible)
+      timers.push(() => window.clearInterval(t))
+      timers.push(() => document.removeEventListener('visibilitychange', onVisible))
+    }
+    return () => {
+      stopped = true
+      this.stopped = true
+      stopWatching()
+      timers.forEach((stop) => stop())
+    }
+  }
+
+  /** Keeps the group's data live on this phone. Returns a function that stops it. */
+  private watch(): () => void {
+    return this.backend.watchGroup(this.id, {
       info: (info) => {
         if (!info) return // not loaded yet, or not found: keep the copy on this phone
         this.set({ info })
@@ -265,26 +328,13 @@ export class GroupSession {
         this.set({ celebrations: sortItems(items) })
         if (synced) this.seedCelebrations(items)
       },
+      past: (past, synced) => {
+        this.set({ past })
+        if (synced) this.purgeTrash(past)
+      },
+      invite: (code) => this.set({ inviteCode: code ?? this.id }),
       error: this.report,
     })
-    const timers: (() => void)[] = []
-    if (this.options.timers !== false && typeof window !== 'undefined') {
-      const t = window.setInterval(() => this.tick(), TICK_MS)
-      const onVisible = () => {
-        if (document.visibilityState !== 'visible') return
-        this.markVisible()
-        this.tick(true)
-      }
-      document.addEventListener('visibilitychange', onVisible)
-      timers.push(() => window.clearInterval(t))
-      timers.push(() => document.removeEventListener('visibilitychange', onVisible))
-    }
-    return () => {
-      stopped = true
-      this.stopped = true
-      stopWatching()
-      timers.forEach((stop) => stop())
-    }
   }
 
   /** After the group's data changed: auto-end, a game started offline, converting to profiles. */
@@ -752,16 +802,82 @@ export class GroupSession {
     this.backend.renameGroup(this.id, name).catch(this.report)
   }
 
-  /** The group's past games (for the Past Games screen). */
+  /** The group's past games, Trash included. */
   listPastGames = (): Promise<PastGame[]> => this.backend.listPastGames(this.id)
 
-  /** Removes a past game from history and stats, for everyone. */
-  deletePastGame = (pastId: string): Promise<void> => this.backend.deletePastGame(this.id, pastId)
+  /**
+   * Deletes a past game: it moves to the Trash for everyone, out of history,
+   * stats and "Who owes what", and can be restored for 30 days (SPEC 5.7).
+   */
+  deletePastGame = (pastId: string) => this.setTrashed(pastId, true)
 
+  /** Takes a past game back out of the Trash. */
+  restorePastGame = (pastId: string) => this.setTrashed(pastId, false)
+
+  private setTrashed(pastId: string, trashed: boolean) {
+    const deletedAt = trashed ? this.now() : null
+    this.set({ past: (this.snap.past ?? []).map((p) => (p.id === pastId ? { ...p, deletedAt } : p)) })
+    this.backend.trashPastGame(this.id, pastId, trashed).catch(this.report)
+  }
+
+  /** Games in the Trash for 30 days are deleted for good (by whichever phone sees it first). */
+  private purgeTrash(past: PastGame[]) {
+    const now = this.now()
+    for (const p of past) {
+      if (p.deletedAt == null || now - p.deletedAt < TRASH_MS || this.purged.has(p.id)) continue
+      this.purged.add(p.id)
+      this.backend.deletePastGame(this.id, p.id).catch(() => {})
+    }
+  }
+
+  /**
+   * Changes a past game: only payments can be recorded on past games (SPEC
+   * 5.7); the screens call the engine's addLatePayment / editLatePayment /
+   * removeLatePayment. Any phone in the group, with a connection. Gives a
+   * problem in plain English, or null when it's saved.
+   */
+  changePastGame = async (pastId: string, change: (game: Game) => Game): Promise<string | null> => {
+    try {
+      await this.backend.changePastGame(this.id, pastId, change)
+      return null
+    } catch (e) {
+      if (isCode(e, 'unavailable') || /offline/i.test(String((e as Error)?.message))) {
+        return 'Recording a payment on a past game needs a connection. Try again when you’re back online.'
+      }
+      return explainError(e)
+    }
+  }
+
+  // ---- Invites and the member list (SPEC 5.13) ----
+
+  /**
+   * "Make a new invite link": a new code that works from now on; the old
+   * link and code stop working for joining. Phones already in the group
+   * aren't affected. Needs a connection.
+   */
+  newInvite = async (): Promise<NewInviteResult> => {
+    try {
+      const code = await this.backend.newInvite(this.id)
+      this.set({ inviteCode: code, info: { ...this.snap.info, inviteChanged: true } })
+      return { ok: true, code }
+    } catch (e) {
+      if (isCode(e, 'unavailable') || /offline/i.test(String((e as Error)?.message))) return { ok: false, reason: 'offline' }
+      this.report(e)
+      return { ok: false, reason: 'error' }
+    }
+  }
+
+  /** Leave this group on this phone: off the member list (when it can be reached) and forgotten here. */
+  leave = () => {
+    saveMemberFlag(this.id, false, this.store)
+    this.backend.leaveGroup(this.id).catch(() => {})
+  }
+
+  // Backups leave out games in the Trash (they're deleted).
   loadData = async (): Promise<AllData> =>
     groupBackupData(
       this.current(),
-      await this.backend.listPastGames(this.id),
+      (await this.backend.listPastGames(this.id)).filter((p) => p.deletedAt == null),
       this.snap.roster ?? [],
       this.snap.celebrations ?? [],
     )

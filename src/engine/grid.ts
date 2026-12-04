@@ -1,6 +1,7 @@
 // The score view grid (SPEC 5.3) and the helpers for editing a past hand.
 // Screens only draw what these functions return; no math happens in the screens.
 import { entryCode } from './game'
+import { shortDate } from './settling'
 import { currentHandNumber } from './seating'
 import { scoreHand } from './scoring'
 import { CENTS_PER_POINT, entryChanges, formatMoney, runningTotals } from './totals'
@@ -59,10 +60,14 @@ export function activeByEntry(game: Game): Record<PlayerId, boolean>[] {
   return result
 }
 
-/** "BP → CO $2.00" (nicknames, and the amount in dollars). */
+/**
+ * "BP → CO $2.00" (nicknames, and the amount in dollars). A payment recorded
+ * on a past game also says when: "BP → CO $2.00 · paid Dec 6" (SPEC 5.7).
+ */
 export function paymentNote(entry: Extract<Entry, { kind: 'payment' }>, players: Player[]): string {
   const nick = (id: PlayerId) => players.find((p) => p.id === id)?.nickname ?? '?'
-  return `${nick(entry.fromId)} → ${nick(entry.toId)} ${formatMoney(entry.amountCents / CENTS_PER_POINT)}`
+  const note = `${nick(entry.fromId)} → ${nick(entry.toId)} ${formatMoney(entry.amountCents / CENTS_PER_POINT)}`
+  return entry.paidOn ? `${note} · paid ${shortDate(entry.paidOn)}` : note
 }
 
 /** "Steph left" / "Steph rejoined" for a leave/rejoin row. */

@@ -10,6 +10,8 @@ interface Props {
   backend: GroupBackend
   /** True if this phone has games saved from before groups. */
   hasOldGames: boolean
+  /** Show "Create a group" (turned off unless the address has ?create, SPEC 5.13). */
+  allowCreate?: boolean
   /** A valid code was pasted or typed: go to the join screen. */
   onJoin: (groupId: string) => void
   onCreated: (group: Membership) => void
@@ -17,7 +19,7 @@ interface Props {
 
 export const MAX_GROUP_NAME = 40
 
-export function WelcomeScreen({ backend, hasOldGames, onJoin, onCreated }: Props) {
+export function WelcomeScreen({ backend, hasOldGames, allowCreate = false, onJoin, onCreated }: Props) {
   const [invite, setInvite] = useState('')
   const [joinProblem, setJoinProblem] = useState('')
   const [creating, setCreating] = useState(false)
@@ -97,7 +99,9 @@ export function WelcomeScreen({ backend, hasOldGames, onJoin, onCreated }: Props
         </div>
       </section>
 
-      {!creating ? (
+      {!allowCreate ? (
+        <p className="muted small-print center">To get in, ask someone in your group for the invite link.</p>
+      ) : !creating ? (
         <button type="button" className="button link welcome-create" onClick={() => setCreating(true)}>
           No group yet? Create one
         </button>

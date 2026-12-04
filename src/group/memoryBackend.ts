@@ -13,6 +13,7 @@
 // - Taking over is a transaction: it fails when offline.
 import { checkItem, type CelebrationItem } from '../celebration/items'
 import type { Game, Profile } from '../engine'
+import { makeGroupId } from './code'
 import { refused, scorerChanged, stateWriteAllowed, unavailable, type Scorer } from './scorer'
 import type {
   GroupBackend,
@@ -30,7 +31,11 @@ interface StoredPast {
   game: Game
   source?: PastSource
   savedAt: number
+  deletedAt?: number | null
 }
+
+/** A past game can only be deleted for good this long after it went to the Trash (SPEC 5.7). */
+const TRASH_MS = 30 * 24 * 60 * 60 * 1000
 
 interface StoredGroup {
   info: GroupInfo
@@ -39,6 +44,10 @@ interface StoredGroup {
   past: Map<string, StoredPast>
   roster: Map<string, Profile>
   celebrations: Map<string, CelebrationItem>
+  /** Phones on the member list (SPEC 5.13). */
+  members: Set<string>
+  /** The current invite code, once someone made a new link (before that, the group's ID). */
+  inviteCode: string | null
 }
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -49,6 +58,8 @@ const copyGroup = (g: StoredGroup): StoredGroup => ({
   past: new Map([...g.past].map(([k, v]) => [k, copy(v)])),
   roster: new Map([...g.roster].map(([k, v]) => [k, copy(v)])),
   celebrations: new Map([...g.celebrations].map(([k, v]) => [k, copy(v)])),
+  members: new Set(g.members),
+  inviteCode: g.inviteCode,
 })
 
 /** One change to a group. `check` = apply the rules (the database does; a phone's own offline copy doesn't). */
@@ -71,6 +82,8 @@ export interface MemoryBackend extends GroupBackend {
 
 interface Shared {
   groups: Map<string, StoredGroup>
+  /** Invite codes made with "Make a new invite link": code → group ID. */
+  invites: Map<string, string>
   watchers: Map<string, Set<{ phone: Phone; watcher: GroupWatcher }>>
   clock: { now: number | null }
 }
@@ -84,11 +97,11 @@ interface Phone {
 }
 
 export function createMemoryBackend(uid = 'phone-1'): MemoryBackend {
-  return phoneOn({ groups: new Map(), watchers: new Map(), clock: { now: null } }, uid)
+  return phoneOn({ groups: new Map(), invites: new Map(), watchers: new Map(), clock: { now: null } }, uid)
 }
 
 function phoneOn(shared: Shared, uid: string): MemoryBackend {
-  const { groups, watchers } = shared
+  const { groups, watchers, invites } = shared
   const me: Phone = { uid, isOffline: false, cache: new Map(), queue: [] }
   const now = () => shared.clock.now ?? Date.now()
 
@@ -115,9 +128,28 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
     return local
   }
 
-  function send(w: GroupWatcher, g: StoredGroup | undefined, sync: SyncStatus) {
+  /**
+   * The database only lets in phones on the member list. A phone that joined
+   * before the list existed adds itself (ensureMember) with the group's ID,
+   * which works until someone makes a new invite link; that's treated the
+   * same here.
+   */
+  function allowed(g: StoredGroup, phone: Phone = me): boolean {
+    return g.members.has(phone.uid) || !g.info.inviteChanged
+  }
+
+  function send(w: GroupWatcher, g: StoredGroup | undefined, sync: SyncStatus, phone: Phone = me) {
+    if (g && !allowed(g, phone)) {
+      w.error(refused())
+      return
+    }
     w.info(g ? copy(g.info) : null)
     if (g) {
+      w.past?.(
+        [...g.past].map(([id, p]) => ({ id, game: copy(p.game), source: p.source, savedAt: p.savedAt, deletedAt: p.deletedAt ?? null })),
+        sync === 'synced',
+      )
+      w.invite?.(g.inviteCode)
       w.state(copy(g.state), sync, sync === 'synced')
       w.presence?.(copy(g.presence))
       w.roster?.([...g.roster.values()].map(copy), sync === 'synced')
@@ -128,7 +160,7 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
   /** Tells every online phone watching the group about the database's latest copy. */
   function notifyAll(id: string) {
     for (const { phone, watcher } of watchers.get(id) ?? []) {
-      if (!phone.isOffline) send(watcher, groups.get(id), 'synced')
+      if (!phone.isOffline) send(watcher, groups.get(id), 'synced', phone)
     }
   }
 
@@ -227,6 +259,8 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
         past: new Map(),
         roster: new Map(),
         celebrations: new Map(),
+        members: new Set([uid]),
+        inviteCode: null,
       })
     },
 
@@ -293,8 +327,78 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
       })
     },
 
+    async changePastGame(id, pastId, change) {
+      // A transaction: always checked by the database, so it needs a connection.
+      if (me.isOffline) throw unavailable()
+      const g = group(id)
+      const old = g.past.get(pastId)
+      if (!old || !allowed(g)) throw refused()
+      g.past.set(pastId, { ...old, game: copy(change(copy(old.game))) })
+      notifyAll(id)
+    },
+
+    trashPastGame(id, pastId, trashed) {
+      return write(id, (g) => {
+        const old = g.past.get(pastId)
+        if (old) g.past.set(pastId, { ...old, deletedAt: trashed ? now() : null })
+      })
+    },
+
     deletePastGame(id, pastId) {
-      return write(id, (g) => void g.past.delete(pastId))
+      // The same rule as firestore.rules: only 30 days after it went to the Trash.
+      return write(id, (g, check) => {
+        const old = g.past.get(pastId)
+        if (check && old && !(old.deletedAt != null && now() - old.deletedAt >= TRASH_MS)) throw refused()
+        g.past.delete(pastId)
+      })
+    },
+
+    async lookupInvite(code) {
+      if (me.isOffline) throw unavailable()
+      const byInvite = invites.get(code)
+      if (byInvite && groups.has(byInvite)) return { kind: 'found', groupId: byInvite, info: copy(group(byInvite).info) }
+      const g = groups.get(code)
+      if (!g) return { kind: 'none' }
+      return g.info.inviteChanged ? { kind: 'replaced' } : { kind: 'found', groupId: code, info: copy(g.info) }
+    },
+
+    async joinGroup(id, code) {
+      if (me.isOffline) throw unavailable()
+      const g = group(id)
+      if (g.members.has(uid)) return
+      const ok = invites.get(code) === id || (code === id && !g.info.inviteChanged)
+      if (!ok) throw refused()
+      g.members.add(uid)
+    },
+
+    async ensureMember(id) {
+      if (me.isOffline) return 'unknown'
+      const g = groups.get(id)
+      if (!g) return 'unknown'
+      if (g.members.has(uid)) return 'member'
+      if (g.info.inviteChanged) return 'locked'
+      g.members.add(uid)
+      return 'member'
+    },
+
+    async newInvite(id) {
+      // A transaction: needs a connection.
+      if (me.isOffline) throw unavailable()
+      const g = group(id)
+      if (!allowed(g)) throw refused()
+      g.members.add(uid)
+      let code = makeGroupId()
+      while (invites.has(code) || groups.has(code)) code = makeGroupId()
+      if (g.inviteCode) invites.delete(g.inviteCode)
+      invites.set(code, id)
+      g.inviteCode = code
+      g.info = { ...g.info, inviteChanged: true }
+      notifyAll(id)
+      return code
+    },
+
+    async leaveGroup(id) {
+      groups.get(id)?.members.delete(uid)
     },
 
     saveProfile(id, profile) {
@@ -333,6 +437,7 @@ function phoneOn(shared: Shared, uid: string): MemoryBackend {
         game: copy(p.game),
         source: p.source,
         savedAt: p.savedAt,
+        deletedAt: p.deletedAt ?? null,
       }))
     },
 

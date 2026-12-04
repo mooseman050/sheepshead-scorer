@@ -2,11 +2,20 @@
 // The game itself is the group's (it comes in as `state` and changes go out
 // through `actions`), so every phone in the group sees the same game.
 // Only the scorer's phone can change it; every other phone is view-only (SPEC 5.14).
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import {
   addGuestToRoster,
+  addLatePayment,
   currentTotals,
+  editLatePayment,
+  isLatePayment,
+  removeLatePayment,
+  settledLabel,
+  shortDate,
+  startLatePayment,
+  type GameBalance,
+  type PaymentStart,
   isGuest,
   draftNextHand,
   editHand,
@@ -43,14 +52,15 @@ import {
   takeOverMessage,
   type Interrupted,
 } from './group/scorer'
-import type { BumpEvent, Note, TakeOverResult } from './group/session'
+import type { BumpEvent, NewInviteResult, Note, TakeOverResult } from './group/session'
 import type { GroupState, ImportPlan, PastGame, Presence, SyncStatus } from './group/types'
 import type { LostChanges } from './group/unsaved'
 import { FinalScreen } from './screens/FinalScreen'
 import { GameScreen } from './screens/GameScreen'
 import { GroupSettingsScreen } from './screens/GroupSettingsScreen'
 import { HandScreen } from './screens/HandScreen'
-import { pastLabels, PastGamesScreen } from './screens/PastGamesScreen'
+import { pastLabels, PastGamesScreen, type PastTab } from './screens/PastGamesScreen'
+import { TrashScreen } from './screens/TrashScreen'
 import { PaymentScreen } from './screens/PaymentScreen'
 import { PlayersScreen } from './screens/PlayersScreen'
 import { RosterScreen } from './screens/RosterScreen'
@@ -70,11 +80,13 @@ type Screen =
   | 'roster'
   | 'past'
   | 'pastGame'
+  | 'pastPayment'
+  | 'trash'
   | 'final'
   | 'settings'
 
 /** Screens that only open from a button or a row, never from Back/Forward. */
-const FORMS: Screen[] = ['hand', 'payment', 'final']
+const FORMS: Screen[] = ['hand', 'payment', 'pastPayment', 'final']
 
 /** Changes to the group's data. They show on this phone at once and reach other phones within a second or two. */
 export interface GroupActions {
@@ -98,7 +110,15 @@ export interface GroupActions {
   /** Deletes a profile that never played. */
   deleteProfile: (profileId: string) => void
   listPastGames: () => Promise<PastGame[]>
-  deletePastGame: (pastId: string) => Promise<void>
+  /** Moves a past game to the Trash, for everyone (SPEC 5.7). */
+  deletePastGame: (pastId: string) => void
+  /** Takes a past game out of the Trash. */
+  restorePastGame?: (pastId: string) => void
+  /**
+   * Records, changes or removes a payment on a past game (needs a
+   * connection). Gives a problem in plain English, or null when saved.
+   */
+  changePastGame?: (pastId: string, change: (game: Game) => Game) => Promise<string | null>
   /** The first note was read. */
   dismissNote: () => void
   /** The list of changes that couldn't be saved was read. */
@@ -143,6 +163,12 @@ interface Props {
   celebrationOn?: boolean
   /** Turns the bump celebration on or off for the whole group. */
   onCelebrationOn?: (on: boolean) => void
+  /** The group's past games, Trash included (live), or null while loading. */
+  past?: PastGame[] | null
+  /** The group's current invite code (SPEC 5.13). */
+  inviteCode?: string
+  /** "Make a new invite link". */
+  onNewInvite?: () => Promise<NewInviteResult>
 }
 
 /** How long the start screen says "Loading…" before showing its buttons anyway. */
@@ -197,14 +223,18 @@ function App(props: Props) {
   const [nameFor, setNameFor] = useState<{ then: () => void; first: (string | undefined)[] } | null>(null)
   /** The game just ended, for the final totals. */
   const [finalGame, setFinalGame] = useState<Game | null>(null)
-  /** The past game being looked at. */
-  const [openPast, setOpenPast] = useState<PastGame | null>(null)
+  const past = props.past ?? null
+  /** The past game being looked at (kept up to date as payments arrive from other phones). */
+  const [openPastId, setOpenPastId] = useState<string | null>(null)
+  const openPast = past?.find((p) => p.id === openPastId) ?? null
   /** A past game waiting for "Delete?" to be confirmed. */
   const [deletingPast, setDeletingPast] = useState<PastGame | null>(null)
-  /** Counts deletions, so the Past Games list loads again. */
-  const [pastVersion, setPastVersion] = useState(0)
-  /** Profiles that played in a game (for the Roster: those can't be deleted), or null while loading. */
-  const [played, setPlayed] = useState<Set<string> | null>(null)
+  /** Past Games: the games, or "Who owes what". */
+  const [pastTab, setPastTab] = useState<PastTab>('games')
+  /** The payment form for a past game: a payment to change (index), or a new one (maybe filled in). */
+  const [latePay, setLatePay] = useState<{ index: number | null; start: PaymentStart | null } | null>(null)
+  const [latePayBusy, setLatePayBusy] = useState(false)
+  const [latePayProblem, setLatePayProblem] = useState<string | null>(null)
   /**
    * Taking over: 'confirm' (scorer online, or nobody scoring), or for a scorer
    * whose phone looks offline, 'warn' then 'confirm-offline' (SPEC 5.14).
@@ -318,28 +348,54 @@ function App(props: Props) {
     else setNameFor({ then, first: players.map((p) => p.profileId) })
   }
 
-  // The Roster needs to know who has played (they can only be archived, never deleted).
-  const { listPastGames } = actions
-  useEffect(() => {
-    if (screen !== 'roster') return
-    let live = true
-    setPlayed(null)
-    listPastGames().then(
-      (past) => {
-        if (!live) return
-        const ids = new Set<string>()
-        for (const g of [...past.map((p) => p.game), ...(state?.game ? [state.game] : [])]) {
-          for (const p of g.players) if (p.profileId) ids.add(p.profileId)
-        }
-        setPlayed(ids)
-      },
-      () => {},
-    )
-    return () => {
-      live = false
+  /**
+   * Profiles that played in a game (for the Roster: those can't be deleted),
+   * or null while loading. Games in the Trash count: they can be restored.
+   */
+  const played = useMemo(() => {
+    if (!past) return null
+    const ids = new Set<string>()
+    for (const g of [...past.map((p) => p.game), ...(state?.game ? [state.game] : [])]) {
+      for (const p of g.players) if (p.profileId) ids.add(p.profileId)
     }
-    // Only when the Roster opens.
-  }, [screen, listPastGames])
+    return ids
+  }, [past, state?.game])
+
+  /** Opens the payment form for the past game being looked at. */
+  function openLatePayment(index: number | null, start: PaymentStart | null = null) {
+    setLatePay({ index, start })
+    setLatePayProblem(null)
+    go('pastPayment')
+  }
+
+  /** "Who owes what": a player's game was tapped: its payment form, filled in (SPEC 5.15). */
+  function settle(game: PastGame, balance: GameBalance) {
+    setOpenPastId(game.id)
+    setLatePay({ index: null, start: startLatePayment(game.game, balance.playerId) })
+    setLatePayProblem(null)
+    go('pastPayment')
+  }
+
+  /** Saves a payment on a past game (null = remove it); waits for the database, since it needs a connection. */
+  function saveLatePayment(payment: PaymentEntry | null) {
+    const target = openPast
+    const form = latePay
+    const change = actions.changePastGame
+    if (!target || !form || !change) return
+    const edit = (g: Game): Game =>
+      form.index === null
+        ? addLatePayment(g, payment!, todayISO())
+        : payment
+          ? editLatePayment(g, form.index, payment)
+          : removeLatePayment(g, form.index)
+    setLatePayBusy(true)
+    setLatePayProblem(null)
+    void change(target.id, edit).then((problem) => {
+      setLatePayBusy(false)
+      if (problem) setLatePayProblem(problem)
+      else history.back()
+    })
+  }
 
   function endGame() {
     const final = actions.endGame()
@@ -356,7 +412,7 @@ function App(props: Props) {
       // The phone's "forward" swipe must never reopen a form that was closed
       // (the payment form or a hand): go to the score view instead.
       if (FORMS.includes(next)) {
-        next = next === 'final' ? 'start' : 'game'
+        next = next === 'final' ? 'start' : next === 'pastPayment' ? 'pastGame' : 'game'
         history.replaceState({ screen: next }, '')
       }
       setScreen(next)
@@ -482,14 +538,14 @@ function App(props: Props) {
       {deletingPast && (
         <ConfirmDialog
           title="Delete this past game?"
-          message="This removes it from history and stats for everyone."
-          confirmLabel="Delete"
+          message="It moves to the Trash for everyone: out of history, stats and “Who owes what”. Anyone in the group can restore it from the Trash for 30 days, then it’s deleted for good."
+          confirmLabel="Move to Trash"
           onCancel={() => setDeletingPast(null)}
           onConfirm={() => {
-            const past = deletingPast
+            const gone = deletingPast
             setDeletingPast(null)
-            void actions.deletePastGame(past.id).then(() => setPastVersion((v) => v + 1))
-            setOpenPast(null)
+            actions.deletePastGame(gone.id)
+            setOpenPastId(null)
             history.back()
           }}
         />
@@ -565,14 +621,45 @@ function App(props: Props) {
     if (shown === 'past') {
       return (
         <PastGamesScreen
-          load={listPastGames}
+          past={past}
           roster={roster}
-          version={pastVersion}
-          onOpen={(past) => {
-            setOpenPast(past)
+          tab={pastTab}
+          onTab={setPastTab}
+          onOpen={(p) => {
+            setOpenPastId(p.id)
             go('pastGame')
           }}
+          onSettle={settle}
+          onTrash={() => go('trash')}
           onDone={() => history.back()}
+        />
+      )
+    }
+    if (shown === 'trash') {
+      return (
+        <TrashScreen
+          past={past}
+          roster={roster}
+          onRestore={(pastId) => actions.restorePastGame?.(pastId)}
+          onDone={() => history.back()}
+        />
+      )
+    }
+    if (shown === 'pastPayment' && openPast && latePay) {
+      const pastGame = withProfiles(openPast.game, roster)
+      const editing = latePay.index !== null && isLatePayment(pastGame.entries[latePay.index])
+      return (
+        <PaymentScreen
+          key={`past-${openPast.id}-${latePay.index ?? 'new'}`}
+          game={pastGame}
+          editIndex={editing ? latePay.index : null}
+          start={latePay.start}
+          pastTitle={shortDate(pastGame.date)}
+          busy={latePayBusy}
+          problem={latePayProblem}
+          onSave={saveLatePayment}
+          onRemove={editing ? () => saveLatePayment(null) : undefined}
+          onCancel={() => history.back()}
         />
       )
     }
@@ -587,6 +674,9 @@ function App(props: Props) {
             labels: pastLabels(openPast),
             onBack: () => history.back(),
             onDelete: () => setDeletingPast(openPast),
+            settled: settledLabel(pastGame),
+            onPayment: actions.changePastGame ? () => openLatePayment(null) : undefined,
+            onEditPayment: actions.changePastGame ? (index) => openLatePayment(index) : undefined,
             guests: roster.filter((p) => isGuest(p) && pastGame.players.some((pl) => pl.profileId === p.id)),
             onAddToRoster: (guest) => actions.saveProfile(addGuestToRoster(guest)),
           }}
@@ -606,6 +696,8 @@ function App(props: Props) {
         <GroupSettingsScreen
           group={group}
           sync={sync}
+          inviteCode={props.inviteCode ?? group.id}
+          onNewInvite={props.onNewInvite}
           scorerName={scorerName}
           scorerProfileId={scorerProfileId}
           roster={roster}
@@ -705,7 +797,14 @@ function App(props: Props) {
         onNewGame={() => go('setup')}
         onDiscard={actions.discardGame}
         onEndGame={endGame}
-        onPastGames={() => go('past')}
+        onPastGames={() => {
+          setPastTab('games')
+          go('past')
+        }}
+        onWhoOwes={() => {
+          setPastTab('owes')
+          go('past')
+        }}
         onRoster={() => go('roster')}
         onSettings={() => go('settings')}
         onGroupSettings={() => go('group')}

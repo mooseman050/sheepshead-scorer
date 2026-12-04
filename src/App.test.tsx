@@ -4,6 +4,7 @@ import App, { type GroupActions } from './App'
 import { createMemoryBackend } from './group/memoryBackend'
 import { newScorer, type Scorer } from './group/scorer'
 import { Root } from './Root'
+import { WelcomeScreen } from './screens/WelcomeScreen'
 import {
   addPlayerToGame,
   currentTotals,
@@ -34,7 +35,11 @@ import { PaymentScreen } from './screens/PaymentScreen'
 import { PlayersScreen } from './screens/PlayersScreen'
 import { SetupScreen } from './screens/SetupScreen'
 import { FinalScreen } from './screens/FinalScreen'
-import { newestFirst, PastGameLine } from './screens/PastGamesScreen'
+import { newestFirst, PastGameLine, PastGamesScreen } from './screens/PastGamesScreen'
+import { daysLeftText, TrashScreen } from './screens/TrashScreen'
+import { LockedScreen } from './screens/LockedScreen'
+import { InviteCard, textMeLink } from './components/InviteCard'
+import { addLatePayment } from './engine'
 import { RosterScreen } from './screens/RosterScreen'
 import { ScorerPickerDialog, scorerFirstChoices } from './components/ScorerDialogs'
 import { ProfileForm } from './components/ProfileForm'
@@ -130,17 +135,25 @@ describe('start screen', () => {
 })
 
 describe('phone not in a group yet', () => {
-  it('opens on the welcome screen: join with a link or code, or create a group', () => {
+  it('opens on the welcome screen: join with a link or code; creating groups is turned off', () => {
     const html = text(renderToString(<Root backend={createMemoryBackend()} />))
     expect(html).toContain('Join your group')
     expect(html).toContain('Paste the invite link, or type the code')
+    expect(html).not.toContain('Create one')
+    expect(html).toContain('ask someone in your group for the invite link')
+  })
+
+  it('“Create a group” only shows with ?create in the address (for whoever turns it back on)', () => {
+    const html = text(
+      renderToString(<WelcomeScreen backend={createMemoryBackend()} hasOldGames={false} allowCreate onJoin={noop} onCreated={noop} />),
+    )
     expect(html).toContain('No group yet? Create one')
   })
 
   it('the join screen looks the group up first', () => {
     const html = text(
       renderToString(
-        <JoinScreen backend={createMemoryBackend()} groupId="K7QM3XWP9TRB" current={PRACTICE} onJoined={noop} onCancel={noop} />,
+        <JoinScreen backend={createMemoryBackend()} code="K7QM3XWP9TRB" current={PRACTICE} onJoined={noop} onCancel={noop} />,
       ),
     )
     expect(html).toContain('Finding the group')
@@ -149,12 +162,16 @@ describe('phone not in a group yet', () => {
   it('after joining in Safari on an iPhone: Copy invite, add to the home screen, then paste it there', () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', maxTouchPoints: 5 })
     try {
-      const html = text(renderToString(<InGroupScreen group={GROUP} how="joined" onDone={noop} />))
+      const html = text(renderToString(<InGroupScreen group={GROUP} code={GROUP.id} how="joined" onDone={noop} />))
       expect(html).toContain('You’re in!')
       expect(html).toContain('Copy invite')
       expect(html).toContain('Add to Home Screen')
       expect(html).toContain('Tap <b>Paste</b>, then <b>Join</b>')
       expect(html).toContain('K7QM-3XWP-9TRB')
+      // The first time in: save the link somewhere safe.
+      expect(html).toContain('Save your invite link')
+      expect(html).toContain('Text me my invite link')
+      expect(html).toContain('sms:?&amp;body=')
     } finally {
       vi.unstubAllGlobals()
     }
@@ -163,7 +180,7 @@ describe('phone not in a group yet', () => {
   it('after joining in Chrome on Android: install, and it’s already in the group', () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', maxTouchPoints: 5 })
     try {
-      const html = text(renderToString(<InGroupScreen group={GROUP} how="joined" onDone={noop} />))
+      const html = text(renderToString(<InGroupScreen group={GROUP} code={GROUP.id} how="joined" onDone={noop} />))
       expect(html).toContain('Install app')
       expect(html).toContain('already in this group')
       expect(html).not.toContain('Copy invite')
@@ -173,7 +190,7 @@ describe('phone not in a group yet', () => {
   })
 
   it('after creating a group: the invite code and link', () => {
-    const html = text(renderToString(<InGroupScreen group={PRACTICE} how="created" onDone={noop} />))
+    const html = text(renderToString(<InGroupScreen group={PRACTICE} code={PRACTICE.id} how="created" onDone={noop} />))
     expect(html).toContain('Group created')
     expect(html).toContain('2222-2222-2222')
     expect(html).toContain('#join=222222222222')
@@ -836,5 +853,123 @@ describe('bump celebration: sound banner on viewers’ phones (SPEC 5.8)', () =>
   })
   it('no game in progress: no banner', () => {
     expect(renderApp(null)).not.toContain('Tap to turn on sounds')
+  })
+})
+
+describe('Phase 6d-2 part 2: past games, Who owes what, Trash, invites', () => {
+  const lateGame = addLatePayment(buildSampleGame(), { kind: 'payment', fromId: 'BP', toId: 'CO', amountCents: 200 }, '2026-12-06')
+  const archivedScreen = (game: Game, extra: object = {}) =>
+    text(
+      renderToString(
+        <GameScreen
+          game={game}
+          archived={{ title: 'Thu, Dec 3 · 6 hands', labels: [], onBack: noop, onDelete: noop, settled: '$4.50 still owed', onPayment: noop, onEditPayment: noop, ...extra }}
+          onChange={noop}
+          unit="points"
+          onToggleUnit={noop}
+          onScoreHand={noop}
+          onEditHand={noop}
+          onPayment={noop}
+          onPlayers={noop}
+          onHome={noop}
+        />,
+      ),
+    )
+
+  it('a past game: still locked, but with a Payment button and how much is still owed', () => {
+    const html = archivedScreen(buildSampleGame())
+    expect(html).toContain('Payment</button>')
+    expect(html).toContain('$4.50 still owed')
+    expect(html).not.toContain('Score next hand')
+  })
+
+  it('a payment recorded later shows dated, and only it can be tapped to change', () => {
+    const html = archivedScreen(lateGame)
+    expect(html).toContain('BP → CO $2.00 · paid Dec 6')
+    expect(html).toContain('aria-label="Payment BP → CO $2.00 · paid Dec 6. Tap to edit or remove."')
+    // The game's own payment stays locked.
+    expect(html).toContain('aria-label="Payment BP → CO $2.00"')
+  })
+
+  it('the payment form for a past game says which game, and can start filled in', () => {
+    const html = text(
+      renderToString(
+        <PaymentScreen
+          game={buildSampleGame()}
+          editIndex={null}
+          start={{ fromId: 'BP', toId: 'NA', amountCents: 550 }}
+          pastTitle="Dec 3"
+          onSave={noop}
+          onCancel={noop}
+        />,
+      ),
+    )
+    expect(html).toContain('On the Dec 3 game')
+    expect(html).toContain('Big P pays Nacho $5.50')
+    expect(html).toContain('value="5.50"')
+  })
+
+  const past = [
+    { id: 'g1', game: buildSampleGame(), source: 'ended' as const, savedAt: 1 },
+    { id: 'g2', game: { ...buildSampleGame(), date: '2026-11-20' }, source: 'ended' as const, savedAt: 1, deletedAt: Date.UTC(2026, 11, 1) },
+  ]
+
+  it('Past Games: each game says Settled or how much is still owed; trashed games are out, with a link to the Trash', () => {
+    const html = text(
+      renderToString(
+        <PastGamesScreen past={past} roster={[]} tab="games" onTab={noop} onOpen={noop} onSettle={noop} onTrash={noop} onDone={noop} />,
+      ),
+    )
+    expect(html).toContain('$6.50 still owed')
+    expect(html).toContain('Thu, Dec 3')
+    expect(html).not.toContain('Fri, Nov 20')
+    expect(html).toContain('Trash (1)')
+  })
+
+  it('Who owes what tab: totals per player with the breakdown, owed and owing, trashed games left out', () => {
+    const html = text(
+      renderToString(
+        <PastGamesScreen past={past} roster={[]} tab="owes" onTab={noop} onOpen={noop} onSettle={noop} onTrash={noop} onDone={noop} />,
+      ),
+    )
+    expect(html).toContain('Big P owes $5.50 total: $5.50 from Dec 3')
+    expect(html).toContain('Nacho is owed $3.25 total')
+    expect(html).toContain('Is owed')
+    expect(html).toContain('Tap a game to record a payment')
+  })
+
+  it('Trash: deleted games with days left and Restore', () => {
+    const html = text(renderToString(<TrashScreen past={past} roster={[]} onRestore={noop} onDone={noop} now={Date.UTC(2026, 11, 4)} />))
+    expect(html).toContain('Fri, Nov 20')
+    expect(html).not.toContain('Thu, Dec 3')
+    expect(html).toContain('Restore')
+    expect(html).toContain('Deleted for good in 27 days')
+    expect(daysLeftText(0, 29.5 * 24 * 3600 * 1000)).toBe('Deleted for good in 1 day')
+  })
+
+  it('invite card: Text me my invite link, and Make a new invite link when allowed', () => {
+    const html = text(renderToString(<InviteCard code="K7QM3XWP9TRB" groupName="Thursday" onNewInvite={async () => ({ ok: true, code: 'x' })} />))
+    expect(html).toContain('Text me my invite link')
+    expect(html).toContain('Make a new invite link')
+    expect(textMeLink('Thursday', 'https://x/#join=K7QM3XWP9TRB')).toBe(
+      'sms:?&body=' + encodeURIComponent('My Sheepshead Scorer invite for “Thursday”: https://x/#join=K7QM3XWP9TRB'),
+    )
+    expect(text(renderToString(<InviteCard code="K7QM3XWP9TRB" groupName="Thursday" />))).not.toContain('Make a new invite link')
+  })
+
+  it('group settings show the current invite code, not the group’s first one', () => {
+    const html = text(
+      renderToString(
+        <GroupSettingsScreen group={GROUP} inviteCode="AAAABBBBCCCC" sync="synced" onRename={noop} onLeaveGroup={noop} onDone={noop} />,
+      ),
+    )
+    expect(html).toContain('AAAA-BBBB-CCCC')
+    expect(html).not.toContain('K7QM-3XWP-9TRB')
+  })
+
+  it('a phone locked out by a new invite link is asked for the new one', () => {
+    const html = text(renderToString(<LockedScreen group={GROUP} onJoin={noop} onLeave={noop} />))
+    expect(html).toContain('New invite link needed')
+    expect(html).toContain('Use a different group')
   })
 })

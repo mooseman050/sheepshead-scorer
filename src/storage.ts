@@ -34,6 +34,7 @@ const OUTBOX_KEY = 'sheepshead.unconfirmed'
 const LOST_KEY = 'sheepshead.unsaved'
 const SCORER_PROFILE_KEY = 'sheepshead.scorerProfile'
 const OFFLINE_GAME_KEY = 'sheepshead.offlineGame'
+const MEMBER_KEY = 'sheepshead.member'
 const LAST_SEEN_KEY = 'sheepshead.lastSeenGame'
 
 /** Bump this if the saved format changes, so old saves can be upgraded. */
@@ -286,4 +287,16 @@ export function loadLostChanges(groupId: string, store = defaultStore()): LostCh
 export function saveLostChanges(groupId: string, lost: LostChanges | null, store = defaultStore()): void {
   if (lost) write(store, `${LOST_KEY}.${groupId}`, lost)
   else store?.removeItem(`${LOST_KEY}.${groupId}`)
+}
+
+// ---- On the group's member list (SPEC 5.13) ----
+
+/** True once the database confirmed this phone is on the group's member list (no need to check again). */
+export function loadMemberFlag(groupId: string, store = defaultStore()): boolean {
+  return read(store, `${MEMBER_KEY}.${groupId}`, (v): v is boolean => v === true) === true
+}
+
+export function saveMemberFlag(groupId: string, member: boolean, store = defaultStore()): void {
+  if (member) write(store, `${MEMBER_KEY}.${groupId}`, true)
+  else store?.removeItem(`${MEMBER_KEY}.${groupId}`)
 }
