@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.19 · Dec 5, 2026
-**Status:** Phases 0–5, 6a, 6b-1, 6b-2, 6c, 6d-1, 6d-2 (parts 1 and 2) and 7a done (v0.9 and v0.10 = changes after testing Phase 5; v0.14 = a bug fix after 6b-2). Next: 6e (lifetime stats). This file is the source of truth for the app.
+**Version:** 0.20 · Dec 5, 2026
+**Status:** Phases 0–5, 6a, 6b-1, 6b-2, 6c, 6d-1, 6d-2 (parts 1 and 2), 6e and 7a done (v0.9 and v0.10 = changes after testing Phase 5; v0.14 = a bug fix after 6b-2). This file is the source of truth for the app.
+
+**Changes in v0.20 (Phase 6e: lifetime stats):** a **Stats** tab on Past Games (next to Games and Who owes what) and a **Stats** button on the start screen, with **All time** and **This year** (5.16). Records: the **5 biggest winning and losing single hands** (who, date, hand number, role, result, multiplier), the **5 biggest winning and losing nights**, and each player's **best and worst night**. Leaderboards: **total score**, **hands played**, **most times picked**, **partner** and **bumped** (as picker and as partner, and the total), **picking win rate**, **partner win rate**, **going alone**, and **Trickless** and **No Schneider** dealt and suffered. Every percentage shows its count, e.g. "62% (8 of 13)". Tapping a name opens that **player's own page** with all their numbers. Stats count **hands only** (payments are settling up, not playing), multiplier included; only past games not in the Trash; only roster players (guests left out). Points are shown with dollars next to them. Each game's stats summary is worked out **once on the phone** from the past games it already has and kept until that game changes, so Stats costs **no extra database reads** and the security rules don't change (decisions log).
 
 **Changes in v0.19 (Phase 7a: Venmo payouts with a QR code):** once the payment form has the payer, the person being paid and an amount, and the person being paid has a Venmo username, it shows **Pay with Venmo**: a large **QR code** the payer scans with their own phone's camera, which opens their own Venmo ready to pay (person, amount and a note like "Sheepshead Dec 4" filled in), and **Open Venmo on this phone** for when the payer is holding the scorer's phone. The app can't know whether the Venmo payment went through, so nothing is recorded by itself: the form's button is now **Record payment** (5.6). Without a Venmo username it says "Add Nacho's Venmo username in the roster to use Venmo", and tapping that opens their profile right on the payment form. Works the same on the current game, past games and from "Who owes what" (5.7, 5.15). The roster's Venmo box shows the **@** in front (typed without it), and players without a username get a **+ Venmo** button (5.11). QR codes are drawn by the small `qrcode.react` library (section 2).
 
@@ -208,7 +210,7 @@ At any time, record "**A pays B $X**":
 ## 5. Screens
 
 ### 5.1 Start screen
-- **New Game**, **Continue Game** (if one is in progress), **End game** (scorer only, when a game is in progress), **Past Games**, **Roster**, **Settings** (5.12).
+- **New Game**, **Continue Game** (if one is in progress), **End game** (scorer only, when a game is in progress), **Past Games**, **Who owes what** (5.15), **Stats** (5.16), **Roster**, **Settings** (5.12).
 - If the group's data hasn't arrived after **2 seconds** (a brand-new group, or a slow connection), the buttons show anyway with "Still checking with the group for a game in progress…" instead of hanging on "Loading…" (v0.17).
 - Starting a new game asks for confirmation if a game is in progress. If that game has any scored hands, it's kept for Past Games rather than deleted.
 - The game in progress is saved to the group after every change; every phone in the group sees it within a second or two.
@@ -407,7 +409,7 @@ Reached from the start screen. Works on the **group's** data (v0.12).
   - **Editing** a name or nickname changes it everywhere, including past games (games point to the profile; the name shown always comes from it).
 - A new game is started by **picking players from the roster** (5.2); mid-game additions too (5.5). People added on the spot are saved to the roster, or added as guests.
 - **Guests (v0.17):** a brand-new player can be added as **Guest (this game only)** instead of saved to the roster. A guest plays and scores normally, stays in that game's history and in "Who owes what", but isn't offered for future games (not in the pickers or "Same as last game") and is **left out of lifetime stats**. A guest is a profile marked "guest", so their nickname is still taken. The Roster screen lists guests apart (**Show guests**), each with **Add to roster**; a past game lists its guests with **Add to roster** too. Adding a guest to the roster keeps the same profile, so they keep their history.
-- Stats (Phase 6e) follow the roster profile, so a player keeps their history across games even if seats change. Guests aren't counted.
+- Stats (Phase 6e, 5.16) follow the roster profile, so a player keeps their history across games even if seats change. Guests aren't counted; a guest **added to the roster** counts at once, old games included. **Archived** players still count.
 - The roster is included in backups (5.9).
 - **Converting existing games:** the first time a phone with this version opens a group (each group separately, Practice included), every player in the group's games who has no profile is linked to one, **matched by name** (capitals and extra spaces don't matter, so "commy" and "Commy" are one person). Anyone not in the roster gets a new profile with their name and nickname; if that nickname is already someone else's, a number is added (ST → ST2). Scores don't change. A note says what was converted, e.g. "3 games were linked to player profiles. 7 players were added to the roster: Big P (BP), Commy (CO), …. Nickname changed to keep them unique: Stephen ST → ST2." Past games are converted by whichever phone opens first; the game in progress by the scorer's phone (the only one allowed to change it). Imported games are converted the same way.
 
@@ -456,6 +458,30 @@ Start screen → **Settings**. One section for now, **Bump celebration** (5.8). 
 - Sections: **Owes** (most first), **Is owed** (most first), and **Even overall** (balances in different games that cancel out). A game that goes the other way from the total says so: "Big P owes $3.50 total: $5.50 from Dec 4, is owed $2.00 from Dec 11".
 - Each game in a line is a button: tapping it opens **that game's payment form, filled in** (5.7): someone who owes pays the player owed the most in that game, the full amount they owe there; someone who is owed is paid by the player who owes the most there, as much as that player owes (up to what's owed). Everything can be changed before **Record payment**, and **Pay with Venmo** shows as usual (5.6).
 - With nothing owed: "Everyone is settled up. 🎉"
+
+### 5.16 Stats (Phase 6e)
+- Opened from the **Stats** button on the start screen, or the **Stats** tab on Past Games (next to **Games** and **Who owes what**).
+- **All time** / **This year (2026)** at the top (this year = games dated in the phone's current calendar year). The choice stays while moving between the Stats tab and a player's page.
+- **What counts:**
+  - Only **past games not in the Trash** (5.7). The game in progress never counts. A game restored from the Trash counts again. The Practice group is a separate group, so its games never mix with the real group's (5.13); its own Stats show only its own games.
+  - Only **roster players**: **guests are left out** (5.11), by the roster as it is now, so a guest added to the roster counts at once with their old games. Archived players count. Players in old games with no profile aren't counted.
+  - **Points are the real points from each hand, multiplier included.** **Payments don't count** (they're settling up, not playing): a player's "night" is their total from that game's hands, the same as the Past Games winner and loser (5.7).
+  - **Hands played** = hands where they were Picker, Partner or Defender; sitting out doesn't count.
+  - Points are shown **with dollars next to them**, e.g. "+22 (+$5.50)".
+  - Every **percentage shows its count**, e.g. "62% (8 of 13)", so a 1-for-1 doesn't look like a superstar. Nothing to count = "none yet".
+- **The Stats tab**, under "From 12 finished games. Roster players only: guests, payments and the game in progress aren't counted. Tap a name for their own page.", one card each:
+  1. **Total score:** every player, most points first, with "31 hands in 4 games".
+  2. **Biggest winning hands** and **Biggest losing hands:** the top 5 single hands across all players: who, points with dollars, the date and hand number, and the hand from their side: their role and the result, and the multiplier if more than x1, e.g. "Mar 10, 2026, hand 3 · Picked alone · won, Trickless · x2" or "Defender · bumped the picker, No Schneider".
+  3. **Biggest winning nights** and **Biggest losing nights:** the top 5 game totals (winning = above 0, losing = below 0), with the date.
+  4. **Best and worst night:** each player's highest and lowest game total, with dates (the same game for someone who played once).
+  5. **Most times picked** (with how often they won), **Picking win rate** (how often the picker's team won when they picked, going alone included), **Most times partner** (with how often they won), **Partner win rate**.
+  6. **Going alone:** times picked with no partner, and how often it won (only players who did).
+  7. **Most times bumped:** times on the picker's team when it was bumped, with "2 as picker, 1 as partner".
+  8. **Hands played**, with "in 4 games".
+  9. **Trickless** and **No Schneider**, "dealt" (their team did it to the other side) and "suffered" (it was done to their team), ranked by dealt. A bumped Trickless hand is dealt by the defenders and suffered by the picker's team.
+- **Ties:** the earlier game (then the earlier hand) comes first in the top-5 lists; leaderboards with the same number go by name; win rates with the same percentage put more tries first (8 of 10 above 4 of 5), and players who never tried aren't listed.
+- **A player's page** (tap any name): name and nickname, the same All time / This year choice, and: Total score, Games played, Hands played, Best night, Worst night, Biggest winning hand, Biggest losing hand (with the hand details), Picked, Partner, Went alone (each with how often they won), Bumped (as picker / as partner), Trickless and No Schneider (dealt / suffered). **Back** returns to the Stats tab. With nothing in the period: "No hands in 2026 yet."
+- **How it's worked out (no extra database reads):** every phone already has all past games (Past Games and "Who owes what" need them; a whole game, every hand in it, is one database read). The phone works out a small **summary for each game** once (each player's hands, points, picks, wins, bumps, Trickless and No Schneider counts, and their biggest hands that game) and keeps it while the app is open; a game is read again only if its hands or its players' profiles change. Stats add up those summaries. Nothing extra is saved in the database, so the security rules don't change.
 
 ---
 
@@ -513,13 +539,13 @@ Each phase ends with something you can try on your phone.
 | 6d-1. Bump celebration ✅ | Flash and shake, random spoken phrase or recorded clip from the group's shared list, Settings with the list, volume, boost and mute (5.8, 5.12) | Checking bump flashes and says (or plays) a random item |
 | 6d-2 part 1. Celebration changes, fixes, guests ✅ | Celebration after Score on every phone, sound banner, group on/off switch (5.8); dealer triangle, payment buttons, scorer picker, "No games yet", join box (5.3, 5.6, 5.7, 5.13, 5.14); guests (5.11) | A bumped hand scored on one phone celebrates on another |
 | 6d-2 part 2. Past payments, Who owes what, security ✅ | Payments on past games, Settled / still owed, "Who owes what" tab, member list and new invite links, Text me my invite link, no new groups, Trash for deleted games, README note (5.7, 5.13, 5.15) | A payment on a past game shows in "Who owes what" |
-| 6e. Lifetime stats | Stats across games, per roster profile (guests left out) | Stats match a few games added up by hand |
+| 6e. Lifetime stats ✅ | Stats tab and button, All time / This year, top hands and nights, leaderboards, win rates with counts, a page per player; per-game summaries worked out on the phone (5.16) | Stats match a few games added up by hand |
 | 7a. Venmo payouts ✅ | Pay with Venmo on the payment form: QR code, Open Venmo on this phone, Record payment; adding a missing Venmo username from the form; + Venmo and the @ in the roster (5.6, 5.11) | Scanning the QR code with another phone opens Venmo ready to pay the right person the right amount |
 
 ---
 
 ## 8. Ideas for later
-- **Lifetime stats** across nights (Phase 6e): total winnings, hands picked, pick win %, times bumped, times nobody picked, biggest night. Guests are left out.
+- More stats (after 6e): times nobody picked, streaks, head-to-head (who wins most with whom as partner).
 - Share a screenshot / image of the final scores to the group chat.
 
 ---
@@ -607,3 +633,5 @@ None right now.
 - Venmo payouts (v0.19, Phase 7a): a QR code of a `venmo.com/USERNAME?txn=pay&amount=…&note=…` link, scanned by the payer's own phone camera, rather than anything that talks to Venmo: Venmo has no way for an app like this to send or check payments, so the app never knows if one went through, and **Record payment** stays a separate tap. The note is "Sheepshead" and the game's date. Only shown once payer, person paid and amount are chosen; not when editing a recorded payment.
 - Adding a missing Venmo username from the payment form (v0.19): opens the person's profile form on the payment form instead of going to the Roster screen, so the names and amount already chosen aren't lost.
 - QR code library (v0.19): `qrcode.react`: widely used, made for React, no other add-ons, works offline, draws an SVG (sharp at any size). Shown black on white with a white border, so phone cameras read it in a dim room.
+- Lifetime stats (v0.20, Phase 6e): hands only (payments are settling up), multiplier included; past games not in the Trash; roster players only, guests left out by the roster as it is now (so a guest added to the roster counts at once, and nothing needs recalculating); archived players count. "This year" = the phone's calendar year. Every percentage shows its count.
+- Stats summaries kept on the phone, not saved in the database (v0.20): the plan was to save a small summary per game when it ends (and for old games) so Stats wouldn't use up the free daily database reads. But every phone already downloads all past games for Past Games and "Who owes what", and the database counts a whole game as one read, so saved summaries would add writes and a rules change without saving any reads. Instead each game's summary is worked out once on the phone and kept until that game changes. If the group ever has so many games that downloading them all is a problem, saved summaries are the way to go then.

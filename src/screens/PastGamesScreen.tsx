@@ -1,7 +1,7 @@
 // Past Games (SPEC 5.7): finished games, newest first. Tap one to see its
 // score grid (locked, except that payments can be recorded). Two tabs:
 // the games, and "Who owes what" across them (SPEC 5.15). Deleted games
-// sit in the Trash for 30 days.
+// sit in the Trash for 30 days. A third tab shows lifetime stats (SPEC 5.16).
 import { useEffect, useState } from 'react'
 import {
   balanceLine,
@@ -18,9 +18,10 @@ import {
 } from '../engine'
 import { formatDate, formatPoints } from '../format'
 import type { PastGame } from '../group/types'
-import { formatMoney } from '../engine'
+import { formatMoney, type LifetimeStats } from '../engine'
+import { StatsView, type StatsFilter } from './StatsScreen'
 
-export type PastTab = 'games' | 'owes'
+export type PastTab = 'games' | 'owes' | 'stats'
 
 interface Props {
   /** The group's past games, Trash included, or null while loading. */
@@ -33,6 +34,12 @@ interface Props {
   onSettle: (past: PastGame, balance: GameBalance) => void
   onTrash: () => void
   onDone: () => void
+  /** Lifetime stats (SPEC 5.16), or null while loading. */
+  stats?: LifetimeStats | null
+  statsFilter?: StatsFilter
+  onStatsFilter?: (filter: StatsFilter) => void
+  /** A player was tapped on the Stats tab: open their page. */
+  onPlayer?: (profileId: string) => void
 }
 
 /** Past games that aren't in the Trash. */
@@ -86,7 +93,9 @@ export function PastGameLine({ past, roster }: { past: PastGame; roster: Profile
   )
 }
 
-export function PastGamesScreen({ past, roster, tab, onTab, onOpen, onSettle, onTrash, onDone }: Props) {
+export function PastGamesScreen(props: Props) {
+  const { past, roster, tab, onTab, onOpen, onSettle, onTrash, onDone } = props
+  const { stats = null, statsFilter = 'all', onStatsFilter = () => {}, onPlayer = () => {} } = props
   /** Still waiting after a moment: say "No games yet" rather than hang on "Loading…". */
   const [slow, setSlow] = useState(false)
 
@@ -108,9 +117,13 @@ export function PastGamesScreen({ past, roster, tab, onTab, onOpen, onSettle, on
         <button type="button" role="tab" aria-selected={tab === 'owes'} className={`tab${tab === 'owes' ? ' on' : ''}`} onClick={() => onTab('owes')}>
           Who owes what
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'stats'} className={`tab${tab === 'stats' ? ' on' : ''}`} onClick={() => onTab('stats')}>
+          Stats
+        </button>
       </div>
-      {!games && !slow && <p className="muted center">Loading…</p>}
-      {((games && games.length === 0) || (!games && slow)) && (
+      {tab === 'stats' && <StatsView stats={stats} filter={statsFilter} onFilter={onStatsFilter} onPlayer={onPlayer} />}
+      {tab !== 'stats' && !games && !slow && <p className="muted center">Loading…</p>}
+      {tab !== 'stats' && ((games && games.length === 0) || (!games && slow)) && (
         <p className="muted center">
           No games yet. Games show here after End game.
           {!games && <small className="block">Still checking with the group…</small>}

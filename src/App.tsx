@@ -66,6 +66,7 @@ import { PlayersScreen } from './screens/PlayersScreen'
 import { RosterScreen } from './screens/RosterScreen'
 import { SetupScreen } from './screens/SetupScreen'
 import { StartScreen } from './screens/StartScreen'
+import { PlayerStatsScreen, useLifetimeStats, type StatsFilter } from './screens/StatsScreen'
 import type { AllData, Membership } from './storage'
 import { formatDate as formatDay } from './format'
 
@@ -82,6 +83,7 @@ type Screen =
   | 'pastGame'
   | 'pastPayment'
   | 'trash'
+  | 'statsPlayer'
   | 'final'
   | 'settings'
 
@@ -229,8 +231,12 @@ function App(props: Props) {
   const openPast = past?.find((p) => p.id === openPastId) ?? null
   /** A past game waiting for "Delete?" to be confirmed. */
   const [deletingPast, setDeletingPast] = useState<PastGame | null>(null)
-  /** Past Games: the games, or "Who owes what". */
+  /** Past Games: the games, "Who owes what", or Stats. */
   const [pastTab, setPastTab] = useState<PastTab>('games')
+  /** Stats (SPEC 5.16): "All time" or "This year", and the player whose page is open. */
+  const [statsFilter, setStatsFilter] = useState<StatsFilter>('all')
+  const [statsPlayerId, setStatsPlayerId] = useState<string | null>(null)
+  const stats = useLifetimeStats(past, roster, statsFilter)
   /** The payment form for a past game: a payment to change (index), or a new one (maybe filled in). */
   const [latePay, setLatePay] = useState<{ index: number | null; start: PaymentStart | null } | null>(null)
   const [latePayBusy, setLatePayBusy] = useState(false)
@@ -632,6 +638,24 @@ function App(props: Props) {
           onSettle={settle}
           onTrash={() => go('trash')}
           onDone={() => history.back()}
+          stats={stats}
+          statsFilter={statsFilter}
+          onStatsFilter={setStatsFilter}
+          onPlayer={(profileId) => {
+            setStatsPlayerId(profileId)
+            go('statsPlayer')
+          }}
+        />
+      )
+    }
+    if (shown === 'statsPlayer') {
+      return (
+        <PlayerStatsScreen
+          profile={roster.find((p) => p.id === statsPlayerId) ?? null}
+          stats={stats}
+          filter={statsFilter}
+          onFilter={setStatsFilter}
+          onDone={() => history.back()}
         />
       )
     }
@@ -807,6 +831,10 @@ function App(props: Props) {
         }}
         onWhoOwes={() => {
           setPastTab('owes')
+          go('past')
+        }}
+        onStats={() => {
+          setPastTab('stats')
           go('past')
         }}
         onRoster={() => go('roster')}
