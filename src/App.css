@@ -356,6 +356,26 @@ h2 {
   border-color: var(--accent);
 }
 
+/* Venmo username with a fixed @ in front (typed without it). */
+.venmo-input {
+  position: relative;
+  display: block;
+}
+
+.venmo-input > span {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1.1rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.field .venmo-input input {
+  padding-left: 1.9rem;
+}
+
 .nick-field {
   width: 6.5rem;
 }
@@ -980,6 +1000,50 @@ h2 {
 
 .remove-payment {
   width: 100%;
+}
+
+/* "Pay with Venmo" on the payment form (SPEC 5.6). */
+.venmo-card h2 {
+  margin-top: 0;
+}
+
+.venmo-explain {
+  font-size: 1.05rem;
+  margin: 0 0 0.75rem;
+}
+
+/* The QR code sits on white with a white border, so cameras read it in a dim room. */
+.venmo-qr {
+  display: flex;
+  justify-content: center;
+}
+
+.venmo-qr svg {
+  width: min(100%, 18rem);
+  height: auto;
+  background: #fff;
+  border-radius: 10px;
+}
+
+.venmo-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 0.75rem;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.venmo-missing {
+  margin: 0;
+}
+
+.button.link.inline-link {
+  min-height: 2.75rem;
+  padding: 0 0.1rem;
+  font-size: inherit;
+  color: var(--accent);
 }
 
 /* ---- Hand screen: Nobody picked ---- */
@@ -1900,6 +1964,13 @@ body.practice-mode::after {
 
 .roster-actions {
   margin-top: 0.4rem;
+}
+
+/* "+ Venmo" on a roster row with no Venmo username. */
+.button.small-button {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.95rem;
 }
 
 .past-list {

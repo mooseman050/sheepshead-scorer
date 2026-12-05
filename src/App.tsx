@@ -660,6 +660,8 @@ function App(props: Props) {
           onSave={saveLatePayment}
           onRemove={editing ? () => saveLatePayment(null) : undefined}
           onCancel={() => history.back()}
+          roster={roster}
+          onSaveProfile={actions.saveProfile}
         />
       )
     }
@@ -767,6 +769,8 @@ function App(props: Props) {
           onSave={savePayment}
           onRemove={editing ? () => savePayment(null) : undefined}
           onCancel={() => history.back()}
+          roster={roster}
+          onSaveProfile={actions.saveProfile}
         />
       )
     }

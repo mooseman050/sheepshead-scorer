@@ -1,7 +1,9 @@
 # Sheepshead Scorer — Spec Sheet
 
-**Version:** 0.18 · Dec 4, 2026
-**Status:** Phases 0–5, 6a, 6b-1, 6b-2, 6c, 6d-1 and 6d-2 (parts 1 and 2) done (v0.9 and v0.10 = changes after testing Phase 5; v0.14 = a bug fix after 6b-2). Next: 6e (lifetime stats). This file is the source of truth for the app.
+**Version:** 0.19 · Dec 5, 2026
+**Status:** Phases 0–5, 6a, 6b-1, 6b-2, 6c, 6d-1, 6d-2 (parts 1 and 2) and 7a done (v0.9 and v0.10 = changes after testing Phase 5; v0.14 = a bug fix after 6b-2). Next: 6e (lifetime stats). This file is the source of truth for the app.
+
+**Changes in v0.19 (Phase 7a: Venmo payouts with a QR code):** once the payment form has the payer, the person being paid and an amount, and the person being paid has a Venmo username, it shows **Pay with Venmo**: a large **QR code** the payer scans with their own phone's camera, which opens their own Venmo ready to pay (person, amount and a note like "Sheepshead Dec 4" filled in), and **Open Venmo on this phone** for when the payer is holding the scorer's phone. The app can't know whether the Venmo payment went through, so nothing is recorded by itself: the form's button is now **Record payment** (5.6). Without a Venmo username it says "Add Nacho's Venmo username in the roster to use Venmo", and tapping that opens their profile right on the payment form. Works the same on the current game, past games and from "Who owes what" (5.7, 5.15). The roster's Venmo box shows the **@** in front (typed without it), and players without a username get a **+ Venmo** button (5.11). QR codes are drawn by the small `qrcode.react` library (section 2).
 
 **Changes in v0.18 (Phase 6d-2 part 2: payments on past games, "Who owes what", security):** past games stay locked except for **payments**: any phone in the group can record one (**Payment** on the past game), shown as its own dated row, e.g. "BP → CO $2.00 · paid Dec 6", and tappable to change or remove; it needs a connection (5.7). The Past Games list says **Settled** or **"$12.50 still owed"** for each game (5.7). A new **"Who owes what"** tab (and start-screen button) adds up each player's unpaid balances across past games with the breakdown by game, e.g. "Big P owes $7.50 total: $5.00 from Dec 4, $2.50 from Dec 11", plus who is owed; tapping a game opens its payment form, filled in (5.15). **Delete** now moves a past game to the **Trash** for 30 days, with **Restore**; trashed games are left out of history, stats, backups and "Who owes what" (5.7). **Invites:** the group keeps a **member list**; **Make a new invite link** (with a confirmation) makes the old link and code stop working for joining; **Text me my invite link** in Group settings; a reminder to save the link the first time a phone joins (also in the home-screen app); a phone locked out by a new link is asked for it (5.13). **Security:** the database only lets in phones on the member list, refuses **new groups** (turned back on by a short rules change, FIREBASE.md), and deletes trashed games for good only after 30 days; README tells people who copy the app to set up their own Firebase project (5.13).
 
@@ -61,6 +63,7 @@ A **scoring-only** phone app for our Sheepshead group. We deal and play with rea
 | Offline | Firestore keeps a copy on the phone | Scoring works with no signal and syncs when the phone is back online, unless someone took over meanwhile: then those changes are refused, never overwrite, and are listed (5.14). Taking over needs a connection |
 | Security | Firestore security rules (`firestore.rules`, published in the Firebase console) | Only signed-in phones that know the group's code can read or write it; nobody can list or find groups; only the scorer's phone can change the game in progress (5.14) |
 | Backup | Export / import one backup file with the group's games (5.9) | An extra copy outside Firebase |
+| QR codes | `qrcode.react` (v0.19) | The most widely used QR code add-on for React; no add-ons of its own; works offline; draws a sharp SVG image (5.6) |
 
 **Storage note:** the phone keeps only which group it's in, the time of its last backup, which roster profile scores on it (and that name), the scorer's changes not yet confirmed by the database (and any refused after a take-over, until read), a game started with no connection until it reaches the group (5.7), the date of the game in progress it last saw (to say if it was ended automatically), and the database's offline copy. On iPhones, an app added to the home screen has **separate storage from Safari**, so it joins the group separately (5.13).
 
@@ -332,6 +335,12 @@ From player → To player → amount in dollars. Shows the point change before s
 - **Player buttons** show the name and current score, **always in dollars and cents** whatever the Points / $ toggle shows, e.g. "Big P −$7.50" (when editing a payment, the score without it). In **Who pays?**, players with a positive score are **grayed out** but can still be picked; in **Who gets paid?**, players with a negative score are. Players at exactly $0.00 are never grayed (v0.17).
 - The amount **starts at what the payer owes**: their negative total in dollars, or $0 if they're not behind. (When editing a payment, what they owed before that payment.)
 - **+$1** and **+$0.25** add that much on every tap. **Full balance** sets the amount to the payer's full amount owed. **Clear** sets it to $0. The amount can also be typed.
+- The button that saves a new payment says **Record payment** (v0.19); when editing a payment it says **Save**.
+- **Pay with Venmo (Phase 7a, v0.19):** once the payer, the person being paid and an amount (more than $0) are chosen, a **Pay with Venmo** card appears under the point change. Same on the current game, past games (5.7) and from "Who owes what" (5.15); not when editing a payment already recorded.
+  - If the person being paid **has a Venmo username** (their roster profile, 5.11): one line, e.g. "Big P: scan this with your phone's camera to open your Venmo, ready to pay Nacho $7.50."; a **large QR code** (black on white, so it scans in a dim room); a small line "@nacho-v · $7.50 · "Sheepshead Dec 4""; an **Open Venmo on this phone** button (for when the payer is holding this phone); and "The app can't tell if the Venmo payment went through. Once it has, tap **Record payment**."
+  - The QR code and the button hold the link `https://venmo.com/USERNAME?txn=pay&amount=AMOUNT&note=NOTE`: USERNAME is the person being paid (no @), AMOUNT is like `7.50` (no $), NOTE is "Sheepshead" and the **game's** date, like "Sheepshead Dec 4" (spaces written as `%20`). The payer still confirms the payment in their own Venmo.
+  - **Nothing is recorded automatically:** the app can't see Venmo. The payment is only saved in the app when someone taps **Record payment**, as for any payment.
+  - If the person being paid **has no Venmo username**: "Add Nacho's Venmo username in the roster to use Venmo". Tapping "Nacho's Venmo username" opens their profile form right there (with the cursor in the Venmo box), so the payment form isn't lost; saving it changes the roster and shows the QR code.
 
 ### 5.7 Past games
 Games land here when they're ended (**End game**), auto-ended after 24 hours with no activity (5.1), replaced by a new game, imported from a backup, or started offline while another phone started a different game (below).
@@ -390,8 +399,9 @@ Reached from the start screen. Works on the **group's** data (v0.12).
 - **Updates:** when a new version is published, the app downloads it in the background and shows a small **"New version available — tap to update"** bar. Tapping it switches to the new version right away; it never silently stays on the old one. The game in progress is kept.
 
 ### 5.11 Player roster (Phase 6c)
-- The group's shared list of player **profiles**: **name**, **nickname** (1–4 letters or numbers, unique in the roster, archived profiles included, so an old score grid never shows two people with the same nickname), and an optional **Venmo username** (stored now, used in a later phase, section 8).
-- **Roster screen** (start screen → Roster): **+ New player**; tap ✎ to edit name, nickname or Venmo; **Archive** / **Unarchive**; archived profiles are under "Show archived". Any phone in the group can change the roster (not just the scorer).
+- The group's shared list of player **profiles**: **name**, **nickname** (1–4 letters or numbers, unique in the roster, archived profiles included, so an old score grid never shows two people with the same nickname), and an optional **Venmo username** (used by **Pay with Venmo** on the payment form, 5.6).
+- **Venmo username (v0.19):** typed **without the @**: the box shows a fixed **@** in front, and an @ or spaces typed or pasted anyway are dropped. Letters, numbers, - and _, up to 30.
+- **Roster screen** (start screen → Roster): **+ New player**; tap ✎ to edit name, nickname or Venmo; **+ Venmo** on anyone without a Venmo username (not archived) opens their form with the cursor in the Venmo box; **Archive** / **Unarchive**; archived profiles are under "Show archived". Any phone in the group can change the roster (not just the scorer).
   - **Archive** hides a profile from the pickers but keeps their games and stats.
   - **Delete** is only offered for someone who has never played in a game; anyone who has played can only be archived.
   - **Editing** a name or nickname changes it everywhere, including past games (games point to the profile; the name shown always comes from it).
@@ -444,7 +454,7 @@ Start screen → **Settings**. One section for now, **Bump celebration** (5.8). 
 - Opened from the **Who owes what** button on the start screen, or the **Who owes what** tab on Past Games (next to **Games**).
 - Adds up each player's **unpaid balance in every past game** (payments counted; games in the Trash left out), per person (matched by roster profile; guests included), with the **breakdown by game**, oldest first: **"Big P owes $7.50 total: $5.00 from Dec 4, $2.50 from Dec 11"**. Players who are owed money are listed too: **"Nacho is owed $3.75 total: $3.25 from Dec 4, $0.50 from Dec 11"**.
 - Sections: **Owes** (most first), **Is owed** (most first), and **Even overall** (balances in different games that cancel out). A game that goes the other way from the total says so: "Big P owes $3.50 total: $5.50 from Dec 4, is owed $2.00 from Dec 11".
-- Each game in a line is a button: tapping it opens **that game's payment form, filled in** (5.7): someone who owes pays the player owed the most in that game, the full amount they owe there; someone who is owed is paid by the player who owes the most there, as much as that player owes (up to what's owed). Everything can be changed before **Save**.
+- Each game in a line is a button: tapping it opens **that game's payment form, filled in** (5.7): someone who owes pays the player owed the most in that game, the full amount they owe there; someone who is owed is paid by the player who owes the most there, as much as that player owes (up to what's owed). Everything can be changed before **Record payment**, and **Pay with Venmo** shows as usual (5.6).
 - With nothing owed: "Everyone is settled up. 🎉"
 
 ---
@@ -504,14 +514,13 @@ Each phase ends with something you can try on your phone.
 | 6d-2 part 1. Celebration changes, fixes, guests ✅ | Celebration after Score on every phone, sound banner, group on/off switch (5.8); dealer triangle, payment buttons, scorer picker, "No games yet", join box (5.3, 5.6, 5.7, 5.13, 5.14); guests (5.11) | A bumped hand scored on one phone celebrates on another |
 | 6d-2 part 2. Past payments, Who owes what, security ✅ | Payments on past games, Settled / still owed, "Who owes what" tab, member list and new invite links, Text me my invite link, no new groups, Trash for deleted games, README note (5.7, 5.13, 5.15) | A payment on a past game shows in "Who owes what" |
 | 6e. Lifetime stats | Stats across games, per roster profile (guests left out) | Stats match a few games added up by hand |
-| 7. Later | Venmo payouts with a QR code (section 8) | — |
+| 7a. Venmo payouts ✅ | Pay with Venmo on the payment form: QR code, Open Venmo on this phone, Record payment; adding a missing Venmo username from the form; + Venmo and the @ in the roster (5.6, 5.11) | Scanning the QR code with another phone opens Venmo ready to pay the right person the right amount |
 
 ---
 
 ## 8. Ideas for later
 - **Lifetime stats** across nights (Phase 6e): total winnings, hands picked, pick win %, times bumped, times nobody picked, biggest night. Guests are left out.
 - Share a screenshot / image of the final scores to the group chat.
-- **Venmo payouts:** each roster profile gets a Venmo username. The payment window shows a **QR code** that the payer scans with their own phone; it opens their Venmo app ready to pay the right person the right amount, using a link like `venmo.com/USERNAME?txn=pay&amount=2.00&note=Sheepshead`.
 
 ---
 
@@ -595,3 +604,6 @@ None right now.
 - Member list and invites (v0.18): the old invite code is the group's ID, so "make a new link" needs a member list to mean anything. Phones add themselves with a working code; existing phones register with the group's ID until the first new link. Deploy the app first, then publish the rules, so phones register before the rules require it.
 - No new groups (v0.18): the database refuses creating groups, because the repository (and so the database's address) is public. Turned back on briefly with a rules change; the Create button needs `?create` in the address.
 - Restricting the web API key to the GitHub Pages address in the Google Cloud console (v0.18): recommended in FIREBASE.md; it isn't a secret, but this stops other sites from using it.
+- Venmo payouts (v0.19, Phase 7a): a QR code of a `venmo.com/USERNAME?txn=pay&amount=…&note=…` link, scanned by the payer's own phone camera, rather than anything that talks to Venmo: Venmo has no way for an app like this to send or check payments, so the app never knows if one went through, and **Record payment** stays a separate tap. The note is "Sheepshead" and the game's date. Only shown once payer, person paid and amount are chosen; not when editing a recorded payment.
+- Adding a missing Venmo username from the payment form (v0.19): opens the person's profile form on the payment form instead of going to the Roster screen, so the names and amount already chosen aren't lost.
+- QR code library (v0.19): `qrcode.react`: widely used, made for React, no other add-ons, works offline, draws an SVG (sharp at any size). Shown black on white with a white border, so phone cameras read it in a dim room.

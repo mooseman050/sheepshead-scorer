@@ -19,6 +19,8 @@ export function RosterScreen({ roster, played, onSave, onDelete, onDone }: Props
   const [deleting, setDeleting] = useState<Profile | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [showGuests, setShowGuests] = useState(false)
+  /** The form was opened with "+ Venmo": start in the Venmo box. */
+  const [focusVenmo, setFocusVenmo] = useState(false)
   const guests = guestProfiles(roster)
   const sorted = sortedRoster(roster)
   const active = sorted.filter((p) => !p.archived)
@@ -32,11 +34,27 @@ export function RosterScreen({ roster, played, onSave, onDelete, onDone }: Props
           {p.name}
           {p.venmo && <small className="muted"> · @{p.venmo}</small>}
         </span>
+        {!p.venmo && !p.archived && editingId !== p.id && (
+          <button
+            type="button"
+            className="button small-button"
+            aria-label={`Add ${p.name}’s Venmo username`}
+            onClick={() => {
+              setFocusVenmo(true)
+              setEditingId(p.id)
+            }}
+          >
+            + Venmo
+          </button>
+        )}
         <button
           type="button"
           className="icon-button"
           aria-label={`Edit ${p.name}`}
-          onClick={() => setEditingId(editingId === p.id ? null : p.id)}
+          onClick={() => {
+            setFocusVenmo(false)
+            setEditingId(editingId === p.id ? null : p.id)
+          }}
         >
           ✎
         </button>
@@ -46,6 +64,7 @@ export function RosterScreen({ roster, played, onSave, onDelete, onDone }: Props
           <ProfileForm
             profile={p}
             roster={roster}
+            focusVenmo={focusVenmo}
             onSave={(edited) => {
               onSave(edited)
               setEditingId(null)

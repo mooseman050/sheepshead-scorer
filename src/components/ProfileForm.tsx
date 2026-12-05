@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react'
 import {
   checkProfile,
   cleanNickname,
+  cleanVenmo,
   defaultNickname,
   makeProfile,
   NAME_MAX_LENGTH,
@@ -26,9 +27,11 @@ interface Props {
   allowGuest?: boolean
   /** Anything else to check, e.g. a nickname already used in the game. */
   extraCheck?: (name: string, nickname: string) => Check
+  /** Put the cursor in the Venmo box (opened from "+ Add Venmo" or the payment form). */
+  focusVenmo?: boolean
 }
 
-export function ProfileForm({ profile, roster, onSave, onCancel, allowGuest = false, extraCheck }: Props) {
+export function ProfileForm({ profile, roster, onSave, onCancel, allowGuest = false, extraCheck, focusVenmo = false }: Props) {
   const [name, setName] = useState(profile?.name ?? '')
   const [nickname, setNickname] = useState(profile?.nickname ?? '')
   const [nickTyped, setNickTyped] = useState(!!profile)
@@ -83,17 +86,24 @@ export function ProfileForm({ profile, roster, onSave, onCancel, allowGuest = fa
       </div>
       <label className="field">
         <span>Venmo username (optional)</span>
-        <input
-          value={venmo}
-          maxLength={VENMO_MAX_LENGTH + 1}
-          autoComplete="off"
-          autoCapitalize="none"
-          placeholder="@username"
-          onChange={(e) => {
-            setVenmo(e.target.value)
-            setProblem(null)
-          }}
-        />
+        {/* The @ is shown, not typed: one typed anyway (or pasted) is dropped. */}
+        <span className="venmo-input">
+          <span aria-hidden="true">@</span>
+          <input
+            value={venmo}
+            maxLength={VENMO_MAX_LENGTH}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="username"
+            autoFocus={focusVenmo}
+            onChange={(e) => {
+              setVenmo(cleanVenmo(e.target.value))
+              setProblem(null)
+            }}
+          />
+        </span>
       </label>
       {allowGuest && (
         <fieldset className="guest-choice">

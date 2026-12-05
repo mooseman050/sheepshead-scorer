@@ -973,3 +973,73 @@ describe('Phase 6d-2 part 2: past games, Who owes what, Trash, invites', () => {
     expect(html).toContain('Use a different group')
   })
 })
+
+describe('Pay with Venmo on the payment form (SPEC 5.6)', () => {
+  // The sample game's players, linked to roster profiles; only Nacho has a Venmo username.
+  const sample = buildSampleGame()
+  const game = { ...sample, players: sample.players.map((p) => ({ ...p, profileId: `p-${p.id}` })) }
+  const roster = game.players.map((p) => ({
+    id: `p-${p.id}`,
+    name: p.name,
+    nickname: p.nickname,
+    venmo: p.id === 'NA' ? 'nacho-v' : '',
+    archived: false,
+  }))
+  const plain = (html: string) => text(html).replace(/<[^>]+>/g, '')
+  const form = (start: { fromId: string; toId: string; amountCents: number } | null, extra = {}) =>
+    text(
+      renderToString(
+        <PaymentScreen game={game} editIndex={null} start={start} roster={roster} onSaveProfile={noop} onSave={noop} onCancel={noop} {...extra} />,
+      ),
+    )
+
+  it('once payer, person paid and amount are chosen: a QR code, one line, and Open Venmo on this phone', () => {
+    const html = form({ fromId: 'BP', toId: 'NA', amountCents: 550 })
+    const link = 'https://venmo.com/nacho-v?txn=pay&amp;amount=5.50&amp;note=Sheepshead%20Dec%203'
+    expect(html).toContain('Pay with Venmo')
+    expect(html).toContain('<svg') // the QR code
+    expect(plain(html)).toContain('Big P: scan this with your phone’s camera to open your Venmo, ready to pay Nacho $5.50.')
+    expect(html).toContain(`href="${link}"`)
+    expect(html).toContain('Open Venmo on this phone</a>')
+    expect(plain(html)).toContain('@nacho-v · $5.50 · “Sheepshead Dec 3”')
+  })
+
+  it('nothing is recorded by itself: the button says Record payment', () => {
+    const html = form({ fromId: 'BP', toId: 'NA', amountCents: 550 })
+    expect(plain(html)).toContain('Once it has, tap Record payment.')
+    expect(html).toMatch(/>Record payment<\/button>/)
+  })
+
+  it('without a Venmo username for the person paid: a link to add it, and no QR code', () => {
+    const html = form({ fromId: 'BP', toId: 'CO', amountCents: 200 })
+    expect(plain(html)).toContain('Add Commy’s Venmo username in the roster to use Venmo.')
+    expect(html).toMatch(/<button[^>]*>Commy’s Venmo username<\/button>/)
+    expect(html).not.toContain('<svg')
+    expect(html).not.toContain('Open Venmo')
+  })
+
+  it('not shown until all three are chosen, or for an amount of $0', () => {
+    expect(form(null)).not.toContain('Venmo')
+    expect(form({ fromId: 'BP', toId: 'NA', amountCents: 0 })).not.toContain('Venmo')
+  })
+
+  it('not offered when editing a payment already recorded (that button stays Save)', () => {
+    const html = form(null, { editIndex: 6, onRemove: noop })
+    expect(html).toContain('Edit payment')
+    expect(html).not.toContain('Venmo')
+    expect(html).toMatch(/>Save<\/button>/)
+  })
+
+  it('the Venmo username is typed without the @, which is shown in front of the box', () => {
+    const html = text(renderToString(<ProfileForm roster={roster} onSave={noop} onCancel={noop} />))
+    expect(html).toContain('<span aria-hidden="true">@</span>')
+    expect(html).toContain('placeholder="username"')
+  })
+
+  it('the roster offers + Venmo for anyone without a username', () => {
+    const html = text(renderToString(<RosterScreen roster={roster} played={null} onSave={noop} onDelete={noop} onDone={noop} />))
+    expect(html).toContain('aria-label="Add Commy’s Venmo username"')
+    expect(html).not.toContain('aria-label="Add Nacho’s Venmo username"')
+    expect(html).toContain('@nacho-v')
+  })
+})
