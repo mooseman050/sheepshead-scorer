@@ -2383,3 +2383,124 @@ body.practice-mode::after {
   width: 100%;
   margin-top: 0.75rem;
 }
+
+/* ---- Phase 6e: lifetime stats (SPEC 5.16) ---- */
+
+.stats-period .tab {
+  min-height: 2.5rem;
+  font-size: 0.95rem;
+}
+
+.stats-board {
+  padding: 0.75rem 0.75rem 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.stats-board h2 {
+  margin-bottom: 0.4rem;
+}
+
+.stats-board .small-print {
+  margin-bottom: 0.5rem;
+}
+
+.stats-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.stats-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 0.6rem;
+  align-items: baseline;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.25rem;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stats-list li:first-child .stats-row {
+  border-top: none;
+}
+
+.stats-row:active {
+  background: var(--surface-2);
+}
+
+.stats-name {
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.stats-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.stats-value.up,
+.stats-player dd.up {
+  color: var(--good);
+}
+
+.stats-value.down,
+.stats-player dd.down {
+  color: var(--danger);
+}
+
+.stats-detail {
+  grid-column: 1 / -1;
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+  margin-top: 0.1rem;
+}
+
+.stats-none {
+  margin: 0 0 0.5rem;
+}
+
+.stats-nick {
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.stats-player {
+  padding: 0.5rem 0.9rem;
+}
+
+.stats-line {
+  display: grid;
+  grid-template-columns: minmax(6rem, 9rem) 1fr;
+  column-gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.stats-line:first-child {
+  border-top: none;
+}
+
+.stats-line dt {
+  color: var(--muted);
+}
+
+.stats-line dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-line dd .stats-detail {
+  text-align: right;
+}

@@ -13,7 +13,8 @@ Since Phase 6b-1 the games live in a shared online database (Firebase Firestore)
 the group sees the same game live; phones join with an invite link or code. See
 [FIREBASE.md](FIREBASE.md) for the database setup and security rules. Since then: the scorer role,
 player profiles, past games (with payments after the game, a Trash and "Who owes what"), the
-bump celebration, and invite links with a member list (Phase 6d-2). Lifetime stats come next.
+bump celebration, invite links with a member list (Phase 6d-2), Venmo payouts with a QR code (Phase 7a)
+and lifetime stats (Phase 6e).
 
 ## Making your own copy (forks)
 

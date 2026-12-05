@@ -43,6 +43,8 @@ import { addLatePayment } from './engine'
 import { RosterScreen } from './screens/RosterScreen'
 import { ScorerPickerDialog, scorerFirstChoices } from './components/ScorerDialogs'
 import { ProfileForm } from './components/ProfileForm'
+import { PlayerStatsScreen } from './screens/StatsScreen'
+import { buildStats, gameStats } from './engine'
 
 const noop = () => {}
 const text = (html: string) => html.replace(/<!-- -->/g, '')
@@ -1041,5 +1043,67 @@ describe('Pay with Venmo on the payment form (SPEC 5.6)', () => {
     expect(html).toContain('aria-label="Add Commy’s Venmo username"')
     expect(html).not.toContain('aria-label="Add Nacho’s Venmo username"')
     expect(html).toContain('@nacho-v')
+  })
+})
+
+describe('Phase 6e: lifetime stats', () => {
+  // The SPEC 6.1 game as a past game, with every player in the roster except Steph, a guest.
+  const sample = buildSampleGame()
+  const game: Game = { ...sample, players: sample.players.map((p) => ({ ...p, profileId: p.id })) }
+  const roster: Profile[] = game.players.map((p) => ({
+    id: p.id,
+    name: p.name,
+    nickname: p.nickname,
+    venmo: '',
+    archived: false,
+    ...(p.id === 'ST' ? { guest: true } : {}),
+  }))
+  const pastGames = [{ id: 'g1', game, source: 'ended' as const }]
+  const stats = buildStats([gameStats('g1', game)], roster)
+
+  it('Stats tab: leaderboards and records with points and dollars; guests left out', () => {
+    const html = text(
+      renderToString(
+        <PastGamesScreen past={pastGames} roster={roster} tab="stats" onTab={noop} onOpen={noop} onSettle={noop} onTrash={noop} onDone={noop} stats={stats} />,
+      ),
+    )
+    expect(html).toContain('From 1 finished game.')
+    expect(html).toContain('All time')
+    expect(html).toContain(`This year (${new Date().getFullYear()})`)
+    // Big P went alone at x3 and was bumped: −24, the biggest losing hand.
+    expect(html).toContain('−24 (−$6.00)')
+    expect(html).toContain('Picked alone · bumped · x3')
+    // His night: −30 from the hands (the $2.00 payment isn't counted).
+    expect(html).toContain('−30 (−$7.50)')
+    expect(html).toContain('100% (2 of 2)')
+    expect(html).toContain('Most times bumped')
+    expect(html).not.toContain('>Steph<') // the guest
+    expect(html).toContain('Other Steph')
+  })
+
+  it('Stats tab with no games says so', () => {
+    const html = text(
+      renderToString(
+        <PastGamesScreen past={[]} roster={roster} tab="stats" onTab={noop} onOpen={noop} onSettle={noop} onTrash={noop} onDone={noop} stats={buildStats([], roster)} />,
+      ),
+    )
+    expect(html).toContain('No finished games yet')
+  })
+
+  it('a player’s own page: all their numbers, rates with counts', () => {
+    const html = text(
+      renderToString(<PlayerStatsScreen profile={roster[1]} stats={stats} filter="all" onFilter={noop} onDone={noop} />),
+    )
+    expect(html).toContain('Nacho')
+    expect(html).toContain('+13 (+$3.25)') // total and best night
+    expect(html).toContain('Won 100% (2 of 2)')
+    expect(html).toContain('Went alone')
+    expect(html).toContain('Trickless')
+    expect(html).toContain('dealt 1 · suffered 0')
+  })
+
+  it('the start screen has a Stats button', () => {
+    const html = text(renderApp(null))
+    expect(html).toContain('>Stats<')
   })
 })

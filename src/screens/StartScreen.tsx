@@ -30,6 +30,8 @@ interface Props {
   onPastGames?: () => void
   /** "Who owes what" across past games (SPEC 5.15). */
   onWhoOwes?: () => void
+  /** Lifetime stats (SPEC 5.16). */
+  onStats?: () => void
   onRoster?: () => void
   /** Settings (the bump celebration). */
   onSettings?: () => void
@@ -41,7 +43,7 @@ interface Props {
 
 export function StartScreen(props: Props) {
   const { group, loaded, sync, game, onContinue, onNewGame, onDiscard, onGroupSettings } = props
-  const { onEndGame = () => {}, onPastGames = () => {}, onWhoOwes = () => {}, onRoster = () => {}, onSettings = () => {} } = props
+  const { onEndGame = () => {}, onPastGames = () => {}, onWhoOwes = () => {}, onRoster = () => {}, onSettings = () => {}, onStats = () => {} } = props
   const scorer = props.scorer ?? null
   const scoring = props.scoring ?? false
   const viewing = !!game && !scoring
@@ -97,6 +99,11 @@ export function StartScreen(props: Props) {
             </button>
             <button type="button" className="button big" onClick={onWhoOwes}>
               Who owes what
+            </button>
+          </div>
+          <div className="start-row">
+            <button type="button" className="button big" onClick={onStats}>
+              Stats
             </button>
             <button type="button" className="button big" onClick={onRoster}>
               Roster

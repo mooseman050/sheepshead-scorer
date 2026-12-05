@@ -13,6 +13,13 @@ export function formatDate(isoDate: string): string {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 }
 
+/** "2026-12-04" → "Dec 4, 2026" (for lists that span years, like Stats). */
+export function formatDateWithYear(isoDate: string): string {
+  const d = new Date(`${isoDate}T12:00:00`)
+  if (Number.isNaN(d.getTime())) return isoDate
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
 /** Today's date on this phone, as "2026-12-04". */
 export function todayISO(): string {
   const d = new Date()
