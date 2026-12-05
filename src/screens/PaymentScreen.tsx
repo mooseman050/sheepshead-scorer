@@ -1,6 +1,9 @@
 // Payment form (SPEC 3.9, 5.6): who pays whom, and how much. Also edits or removes a payment.
+// Once all three are chosen, offers "Pay with Venmo" (a QR code) when the
+// person being paid has a Venmo username.
 import { useState } from 'react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { VenmoPay } from '../components/VenmoPay'
 import {
   addToAmount,
   amountOwedCents,
@@ -16,6 +19,7 @@ import {
   type Game,
   type PaymentEntry,
   type PlayerId,
+  type Profile,
 } from '../engine'
 import { formatChange } from '../format'
 
@@ -35,9 +39,13 @@ interface Props {
   busy?: boolean
   /** Why the last save didn't work, or null. */
   problem?: string | null
+  /** The group's profiles: the person being paid's Venmo username comes from here. */
+  roster?: Profile[]
+  /** Saves a profile (adding a Venmo username from the form). */
+  onSaveProfile?: (profile: Profile) => void
 }
 
-export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel, start = null, pastTitle = null, busy = false, problem = null }: Props) {
+export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel, start = null, pastTitle = null, busy = false, problem = null, roster = [], onSaveProfile }: Props) {
   // Everyone is listed, including players who left: they may settle up.
   const players = game.players
   const existing = editIndex === null ? undefined : game.entries[editIndex]
@@ -52,6 +60,12 @@ export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel, sta
 
   const form = checkPaymentForm(fromId, toId, amount, players)
   const name = (id: PlayerId) => players.find((p) => p.id === id)?.name ?? '?'
+  /** The roster profile of whoever gets paid (for their Venmo username). */
+  const payee = form.ok ? profileOf(form.payment.toId) : undefined
+  function profileOf(id: PlayerId): Profile | undefined {
+    const profileId = players.find((p) => p.id === id)?.profileId
+    return profileId ? roster.find((p) => p.id === profileId) : undefined
+  }
 
   // Picking the same person on both sides clears the other side.
   // The amount starts at what the payer owes, or $0 if they're not behind.
@@ -142,6 +156,18 @@ export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel, sta
         </section>
       )}
 
+      {!initial && form.ok && payee && (
+        <VenmoPay
+          key={payee.id}
+          payee={payee}
+          payerName={name(form.payment.fromId)}
+          amountCents={form.payment.amountCents}
+          gameDate={game.date}
+          roster={roster}
+          onSaveProfile={onSaveProfile}
+        />
+      )}
+
       {onRemove && (
         <button type="button" className="button danger remove-payment" onClick={() => setConfirmRemove(true)}>
           Remove this payment
@@ -164,7 +190,7 @@ export function PaymentScreen({ game, editIndex, onSave, onRemove, onCancel, sta
             disabled={!form.ok || busy}
             onClick={() => form.ok && onSave(form.payment)}
           >
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? 'Saving…' : initial ? 'Save' : 'Record payment'}
           </button>
         </div>
       </footer>
